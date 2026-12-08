@@ -57,6 +57,11 @@ PGN_SUBDIR = "pgn"
 # (every move is pushed onto a fresh board) before any move is rejected.
 MAX_SAVE_MOVES = 1000
 
+# Bot difficulty levels accepted in a save file (matches DIFFICULTY_CONFIG).
+MIN_BOT_LEVEL = 1
+MAX_BOT_LEVEL = 10
+SIDES = ("white", "black")
+
 
 class CorruptSaveError(Exception):
     """Raised when a save file exists but cannot be parsed/validated."""
@@ -321,9 +326,11 @@ def export_pgn(
         print(game, file=f)
 
 
-def _validate_moves(raw_moves: list[str]) -> list[chess.Move]:
+def _validate_moves(raw_moves: Any) -> list[chess.Move]:
     """Replay UCI moves against a fresh board, raising CorruptSaveError on
     any parse failure or illegal move — never silently truncate."""
+    if not isinstance(raw_moves, list):
+        raise CorruptSaveError(f"Save file 'moves' must be a list, got {type(raw_moves).__name__}")
     if len(raw_moves) > MAX_SAVE_MOVES:
         raise CorruptSaveError(
             f"Save file has {len(raw_moves)} moves, exceeding the {MAX_SAVE_MOVES} limit"
@@ -331,6 +338,8 @@ def _validate_moves(raw_moves: list[str]) -> list[chess.Move]:
     board = chess.Board()
     moves: list[chess.Move] = []
     for uci in raw_moves:
+        if not isinstance(uci, str):
+            raise CorruptSaveError(f"Move must be a string, got {uci!r}")
         try:
             move = chess.Move.from_uci(uci)
         except ValueError as exc:
@@ -342,10 +351,87 @@ def _validate_moves(raw_moves: list[str]) -> list[chess.Move]:
     return moves
 
 
+def _check_int(value: Any, name: str, minimum: int, maximum: int | None = None) -> int:
+    """Return *value* if it is a real integer within bounds, else raise
+    CorruptSaveError. bool is rejected explicitly: it is an int subclass, so
+    ``true`` in a hand-edited file would otherwise pass as 1."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise CorruptSaveError(f"Save field {name!r} must be an integer, got {value!r}")
+    if value < minimum or (maximum is not None and value > maximum):
+        bound = f"at least {minimum}" if maximum is None else f"between {minimum} and {maximum}"
+        raise CorruptSaveError(f"Save field {name!r} must be {bound}, got {value!r}")
+    return value
+
+
+def _check_optional_int(value: Any, name: str) -> int | None:
+    return None if value is None else _check_int(value, name, 0)
+
+
+def _check_optional_str(value: Any, name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise CorruptSaveError(f"Save field {name!r} must be a string, got {value!r}")
+    return value
+
+
+def _check_active_side(value: Any) -> str | None:
+    side = _check_optional_str(value, "active_side")
+    if side is not None and side not in SIDES:
+        raise CorruptSaveError(f"Save field 'active_side' must be one of {SIDES}, got {side!r}")
+    return side
+
+
+def _parse_save_payload(mode: str, payload: Any) -> SaveData:
+    """Validate a decoded JSON save document and turn it into SaveData.
+
+    Every malformed field -- wrong type, out of range, unknown value --
+    surfaces as CorruptSaveError, the one exception the application knows how
+    to present to the player. Nothing here may leak AttributeError,
+    TypeError or ValueError.
+    """
+    if not isinstance(payload, dict):
+        raise CorruptSaveError(
+            f"Save file must contain a JSON object, got {type(payload).__name__}"
+        )
+
+    version = payload.get("version")
+    if (
+        isinstance(version, bool)
+        or not isinstance(version, int)
+        or not (MIN_SUPPORTED_SCHEMA_VERSION <= version <= SCHEMA_VERSION)
+    ):
+        raise CorruptSaveError(f"Unsupported save schema version: {version!r}")
+
+    saved_mode = payload.get("mode", mode)
+    if saved_mode != mode:
+        raise CorruptSaveError(f"Save file is for mode {saved_mode!r}, expected {mode!r}")
+
+    moves = _validate_moves(payload.get("moves", []))
+
+    if mode == "bot":
+        level = _check_int(payload.get("level", 5), "level", MIN_BOT_LEVEL, MAX_BOT_LEVEL)
+        return SaveData(mode=mode, moves=moves, color=payload.get("color", "white"), level=level)
+
+    # version 1 predates time controls entirely, so payload.get() naturally
+    # yields None for all four fields -> untimed PvP, exactly like a v2 save
+    # written with time_control=None.
+    return SaveData(
+        mode=mode, moves=moves,
+        time_control=_check_optional_str(payload.get("time_control"), "time_control"),
+        white_time_ms=_check_optional_int(payload.get("white_time_ms"), "white_time_ms"),
+        black_time_ms=_check_optional_int(payload.get("black_time_ms"), "black_time_ms"),
+        active_side=_check_active_side(payload.get("active_side")),
+    )
+
+
 def _read_legacy_save(path: Path) -> SaveData:
     """Parse the old hand-rolled CSV save format, validating fully."""
-    with open(path, encoding="utf-8") as f:
-        lines = f.read().strip().split("\n")
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().strip().split("\n")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CorruptSaveError(f"Could not read legacy save file: {exc}") from exc
     if not lines or not lines[0]:
         raise CorruptSaveError("Empty legacy save file")
 
@@ -361,12 +447,12 @@ def _read_legacy_save(path: Path) -> SaveData:
     moves = _validate_moves(raw_moves)
 
     if raw_mode == "bot":
-        if "level" in meta:
-            level = int(meta["level"])
-        elif "difficulty" in meta:
-            level = int(meta["difficulty"])
-        else:
-            level = 5
+        raw_level = meta.get("level", meta.get("difficulty", "5"))
+        try:
+            level = int(raw_level)
+        except ValueError as exc:
+            raise CorruptSaveError(f"Invalid bot level: {raw_level!r}") from exc
+        level = _check_int(level, "level", MIN_BOT_LEVEL, MAX_BOT_LEVEL)
         return SaveData(mode="bot", moves=moves, color=meta.get("color", "white"), level=level)
     return SaveData(mode="pvp", moves=moves)
 
@@ -391,39 +477,18 @@ def read_save(mode: str) -> SaveData | None:
         try:
             with open(path, encoding="utf-8") as f:
                 payload = json.load(f)
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
+            # ValueError covers json.JSONDecodeError and UnicodeDecodeError
+            # (a binary or truncated file that is not UTF-8 at all).
             logger.exception("Failed to read save (%s) at %s", mode, path)
             raise CorruptSaveError(f"Could not read save file: {exc}") from exc
 
-        version = payload.get("version")
-        if not isinstance(version, int) or not (MIN_SUPPORTED_SCHEMA_VERSION <= version <= SCHEMA_VERSION):
-            logger.exception("Unsupported save schema version %r at %s", version, path)
-            raise CorruptSaveError(f"Unsupported save schema version: {version!r}")
-
         try:
-            moves = _validate_moves(payload.get("moves", []))
+            data = _parse_save_payload(mode, payload)
         except CorruptSaveError:
             logger.exception("Corrupt save (%s) at %s", mode, path)
             raise
-
-        if mode == "bot":
-            data = SaveData(
-                mode=mode, moves=moves,
-                color=payload.get("color", "white"),
-                level=int(payload.get("level", 5)),
-            )
-        else:
-            # version 1 predates time controls entirely, so payload.get()
-            # naturally yields None for all four fields -> untimed PvP,
-            # exactly like a v2 save written with time_control=None.
-            data = SaveData(
-                mode=mode, moves=moves,
-                time_control=payload.get("time_control"),
-                white_time_ms=payload.get("white_time_ms"),
-                black_time_ms=payload.get("black_time_ms"),
-                active_side=payload.get("active_side"),
-            )
-        logger.info("Game loaded (%s) <- %s | %d moves", mode, path, len(moves))
+        logger.info("Game loaded (%s) <- %s | %d moves", mode, path, len(data.moves))
         return data
 
     if legacy_path is not None and legacy_path.exists():

@@ -368,3 +368,128 @@ def test_preferences_missing_default_time_control_defaults_to_none(isolated_save
 
     prefs = save_io.read_preferences()
     assert prefs["default_time_control"] == "none"
+
+
+# ── Save-file field validation (finding B3) ──────────────────────────────────
+
+def _write_raw_save(mode, text, *, binary=False):
+    path = save_io.get_save_dir() / save_io.SAVE_FILENAMES[mode]
+    if binary:
+        path.write_bytes(text)
+    else:
+        path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _bot_payload(**overrides):
+    payload = {"version": 2, "mode": "bot", "moves": ["e2e4"], "color": "white", "level": 5}
+    payload.update(overrides)
+    return json.dumps(payload)
+
+
+def _pvp_payload(**overrides):
+    payload = {
+        "version": 2, "mode": "pvp", "moves": ["e2e4"], "time_control": "3+2",
+        "white_time_ms": 180_000, "black_time_ms": 180_000, "active_side": "black",
+    }
+    payload.update(overrides)
+    return json.dumps(payload)
+
+
+@pytest.mark.parametrize("document", ["[]", "null", '"text"', "42", "true"])
+def test_non_object_top_level_is_corrupt_not_a_crash(isolated_save_dir, document):
+    _write_raw_save("pvp", document)
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("pvp")
+
+
+def test_binary_garbage_is_corrupt_not_a_unicode_error(isolated_save_dir):
+    _write_raw_save("pvp", b"\xff\xfe\x00\x80\x81", binary=True)
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("pvp")
+
+
+@pytest.mark.parametrize("level", ["seven", None, 0, 11, -3, True, 5.5, [5], {"a": 1}])
+def test_bad_bot_level_is_corrupt(isolated_save_dir, level):
+    _write_raw_save("bot", _bot_payload(level=level))
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("bot")
+
+
+@pytest.mark.parametrize("level", [1, 5, 10])
+def test_bot_level_bounds_are_inclusive(isolated_save_dir, level):
+    _write_raw_save("bot", _bot_payload(level=level))
+    data = save_io.read_save("bot")
+    assert data is not None and data.level == level
+
+
+@pytest.mark.parametrize("field", ["white_time_ms", "black_time_ms"])
+@pytest.mark.parametrize("value", ["100000", -1, 1.5, True, [1], {}])
+def test_bad_clock_time_is_corrupt(isolated_save_dir, field, value):
+    _write_raw_save("pvp", _pvp_payload(**{field: value}))
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("pvp")
+
+
+@pytest.mark.parametrize("value", ["purple", 1, ["white"], True])
+def test_bad_active_side_is_corrupt(isolated_save_dir, value):
+    _write_raw_save("pvp", _pvp_payload(active_side=value))
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("pvp")
+
+
+@pytest.mark.parametrize("value", [5, ["3+2"], {}, True])
+def test_bad_time_control_is_corrupt(isolated_save_dir, value):
+    _write_raw_save("pvp", _pvp_payload(time_control=value))
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("pvp")
+
+
+@pytest.mark.parametrize("moves", ["e2e4", None, 7, {"a": "e2e4"}, [1, 2], [None], [["e2e4"]]])
+def test_bad_moves_container_or_entries_are_corrupt(isolated_save_dir, moves):
+    _write_raw_save("pvp", _pvp_payload(moves=moves))
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("pvp")
+
+
+@pytest.mark.parametrize("version", ["2", None, True, 2.0, 0, 99])
+def test_bad_schema_version_is_corrupt(isolated_save_dir, version):
+    _write_raw_save("pvp", _pvp_payload(version=version))
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("pvp")
+
+
+def test_save_for_the_wrong_mode_is_corrupt(isolated_save_dir):
+    _write_raw_save("pvp", _bot_payload())   # a bot document in the PvP slot
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("pvp")
+
+
+def test_valid_clock_fields_still_load(isolated_save_dir):
+    _write_raw_save("pvp", _pvp_payload(white_time_ms=0))
+    data = save_io.read_save("pvp")
+    assert data is not None
+    assert (data.time_control, data.white_time_ms, data.black_time_ms, data.active_side) == (
+        "3+2", 0, 180_000, "black",
+    )
+
+
+def test_legacy_save_with_a_non_numeric_level_is_corrupt(isolated_save_dir):
+    path = save_io.get_save_dir() / save_io._LEGACY_SAVE_FILENAMES["bot"]
+    path.write_text("mode=bot,level=seven,color=white\ne2e4\n", encoding="utf-8")
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("bot")
+
+
+def test_legacy_save_with_an_out_of_range_level_is_corrupt(isolated_save_dir):
+    path = save_io.get_save_dir() / save_io._LEGACY_SAVE_FILENAMES["bot"]
+    path.write_text("mode=bot,level=99,color=white\ne2e4\n", encoding="utf-8")
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("bot")
+
+
+def test_legacy_save_that_is_not_utf8_is_corrupt(isolated_save_dir):
+    path = save_io.get_save_dir() / save_io._LEGACY_SAVE_FILENAMES["pvp"]
+    path.write_bytes(b"\xff\xfe\x80")
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("pvp")
