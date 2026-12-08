@@ -158,6 +158,10 @@ class InputHandler:
             self._start_drag(g.adapter.selected_square, mx, my)
         # 'deselected', 'promotion', and None need no further action here.
 
+    def _game_has_ended(self) -> bool:
+        g = self.app.game
+        return g.game_over or (g.adapter is not None and g.adapter.is_game_over)
+
     def _activate_ingame_action(self, key: str) -> None:
         """Perform the action for one of the 5 in-game action buttons
         (Resign/Offer Draw/Export PGN/Analysis toggle/Menu), identified by
@@ -168,6 +172,10 @@ class InputHandler:
         """
         app = self.app
         g = app.game
+        if key in ('resign', 'draw') and self._game_has_ended():
+            # A finished game keeps its recorded result: resigning or
+            # agreeing a draw now would overwrite it and delete its save.
+            return
         if key == 'resign':
             if g.state == GameState.PVP:
                 resigning = g.adapter.turn.capitalize()
@@ -560,6 +568,8 @@ class InputHandler:
         action = g.confirm_dialog['action']
         g.confirm_dialog = None
         g.main_menu_overlay = False
+        if action in ('resign', 'draw') and self._game_has_ended():
+            return
         if action == 'resign':
             resigning_color = g.adapter.turn if g.state == GameState.PVP else g.player_color
             g.resign(resigning_color)

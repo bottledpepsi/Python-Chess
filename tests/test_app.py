@@ -1073,3 +1073,64 @@ def test_new_game_clears_the_fallback(app):
     assert g.bot_engine_fallback is True
     app.start_game()
     assert g.bot_engine_fallback is False
+
+
+# ── Resign / Draw after the game has ended (finding B4) ──────────────────────
+
+def _play_fools_mate(app):
+    app.game.state = GameState.PVP
+    app.start_game()
+    for uci in ("f2f3", "e7e5", "g2g4", "d8h4"):
+        app.game.adapter.apply_move(chess.Move.from_uci(uci))
+    app.write_save()
+    app.game.anim = None
+    app._render(16)
+    assert app.game.game_over is True
+    return app.game.winner_result
+
+
+@pytest.mark.parametrize("button", ["resign", "draw"])
+def test_resign_and_draw_buttons_do_nothing_after_checkmate(app, button):
+
+    result = _play_fools_mate(app)
+    rect = app.resign_btn_ingame_rect if button == "resign" else app.draw_btn_ingame_rect
+    assert rect is not None
+    _click(app, *rect.center)
+    assert app.game.confirm_dialog is None
+    app._render(16)
+    assert app.game.winner_result == result
+    assert result[1] != "by Resignation"
+
+
+@pytest.mark.parametrize("key", ["resign", "draw"])
+def test_keyboard_path_is_guarded_too(app, key):
+    result = _play_fools_mate(app)
+    app.input._activate_ingame_action(key)
+    assert app.game.confirm_dialog is None
+    assert app.game.winner_result == result
+
+
+@pytest.mark.parametrize("action", ["resign", "draw"])
+def test_a_confirmed_action_cannot_overwrite_a_finished_game(app, action):
+    result = _play_fools_mate(app)
+    app.game.confirm_dialog = {"action": action, "message": "?"}
+    app.input._perform_confirmed_action()
+    assert app.game.winner_result == result
+    assert app.game.confirm_dialog is None
+
+
+def test_finished_game_keeps_its_save_when_resign_is_clicked(app):
+    from chess_game import io as save_io
+
+    _play_fools_mate(app)
+    save_io.write_save("pvp", list(app.game.adapter.board.move_stack))
+    _click(app, *app.resign_btn_ingame_rect.center)
+    assert save_io.read_save("pvp") is not None
+
+
+def test_resign_still_works_in_a_live_game(app):
+    app.game.state = GameState.PVP
+    app.start_game()
+    app._render(16)
+    app.input._activate_ingame_action("resign")
+    assert app.game.confirm_dialog is not None
