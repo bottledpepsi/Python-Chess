@@ -709,3 +709,78 @@ def test_native_player_moves_are_not_padded_to_one_second():
     t0 = time.perf_counter()
     assert player.pick_move(chess.Board(), timeout_s=5.0) is not None
     assert time.perf_counter() - t0 < 0.9
+
+
+# ── Forfeits are counted apart from decided games (finding B12) ──────────────
+
+def _stub_games(monkeypatch, outcomes):
+    """Make play_game return the scripted (result, termination) pairs."""
+    queue = iter(outcomes)
+
+    def fake_play_game(white, black, **kwargs):
+        result, termination = next(queue)
+        return match_mod.GameResult(
+            white=white.display_name(), black=black.display_name(),
+            result=result, termination=termination,
+        )
+
+    monkeypatch.setattr(match_mod, "play_game", fake_play_game)
+
+
+def test_forfeit_wins_are_not_counted_as_won_games(monkeypatch):
+    # A is white in games 0 and 2, black in game 1.
+    _stub_games(monkeypatch, [
+        ("1-0", "checkmate"),        # A wins over the board
+        ("1-0", "forfeit-black"),    # B was white... black (A) forfeited -> B wins
+        ("1-0", "forfeit-black"),    # A white, B forfeited -> A wins by forfeit
+    ])
+    batch = run_batch(EngineSpec(kind="native", name="A"),
+                      EngineSpec(kind="native", name="B"), n_games=3)
+    assert (batch.a_wins, batch.b_wins) == (1, 0)
+    assert (batch.a_forfeit_wins, batch.b_forfeit_wins) == (1, 1)
+    assert batch.draws == 0
+    assert batch.total_games == 3
+
+
+def test_illegal_move_counts_as_a_forfeit(monkeypatch):
+    _stub_games(monkeypatch, [("0-1", "illegal-move-white")])
+    batch = run_batch(EngineSpec(kind="native", name="A"),
+                      EngineSpec(kind="native", name="B"), n_games=1)
+    assert batch.b_wins == 0 and batch.b_forfeit_wins == 1
+
+
+def test_score_still_counts_a_forfeit_win_as_a_point(monkeypatch):
+    _stub_games(monkeypatch, [("1-0", "forfeit-black"), ("1/2-1/2", "stalemate")])
+    batch = run_batch(EngineSpec(kind="native", name="A"),
+                      EngineSpec(kind="native", name="B"), n_games=2)
+    assert batch.a_score == 1.5
+
+
+def test_unfinished_and_drawn_games_are_not_forfeits(monkeypatch):
+    _stub_games(monkeypatch, [("*", "game-timeout"), ("1/2-1/2", "stalemate")])
+    batch = run_batch(EngineSpec(kind="native", name="A"),
+                      EngineSpec(kind="native", name="B"), n_games=2)
+    assert batch.draws == 2
+    assert batch.a_forfeit_wins == batch.b_forfeit_wins == 0
+
+
+def test_gauntlet_table_reports_forfeits_separately(monkeypatch):
+    _stub_games(monkeypatch, [("1-0", "checkmate"), ("1-0", "forfeit-black")])
+    gauntlet = run_gauntlet(EngineSpec(kind="native", name="P"),
+                            [EngineSpec(kind="native", name="O")], games_per_opponent=2)
+    row = gauntlet.score_table()[0]
+    assert (row["wins"], row["losses"]) == (1, 0)
+    assert (row["forfeit_wins"], row["forfeit_losses"]) == (0, 1)
+    assert row["score"] == 1.0
+
+
+def test_tournament_standings_keep_totals_and_split_out_forfeits(monkeypatch):
+    _stub_games(monkeypatch, [("1-0", "forfeit-black")])   # A (white) wins by B's forfeit
+    tournament = run_tournament(
+        [EngineSpec(kind="native", name="A"), EngineSpec(kind="native", name="B")],
+        games_per_pairing=1)
+    by_name = {s.name: s for s in tournament.standings}
+    a, b = by_name[EngineSpec(kind="native", name="A").display_name()], by_name[EngineSpec(kind="native", name="B").display_name()]
+    assert (a.wins, a.forfeit_wins, a.points) == (1, 1, 1.0)
+    assert (b.losses, b.forfeit_losses, b.points) == (1, 1, 0.0)
+    assert a.wins + a.losses + a.draws == a.games_played

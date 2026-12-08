@@ -405,19 +405,31 @@ class BatchResult:
     engine_a: str
     engine_b: str
     games: list[GameResult] = field(default_factory=list)
-    a_wins: int = 0
-    b_wins: int = 0
+    a_wins: int = 0          # games engine_a won over the board
+    b_wins: int = 0          # games engine_b won over the board
     draws: int = 0
+    # Games decided because the opponent forfeited (no move in time, or an
+    # illegal move). Kept apart from a_wins / b_wins so a comparison of two
+    # engines can see how much of a score came from the opponent's failures
+    # rather than from playing better chess.
+    a_forfeit_wins: int = 0
+    b_forfeit_wins: int = 0
 
     @property
     def a_score(self) -> float:
         """engine_a's score in standard chess-tournament points (win=1,
-        draw=0.5, loss=0)."""
-        return self.a_wins + 0.5 * self.draws
+        draw=0.5, loss=0); a win by the opponent's forfeit scores as a win."""
+        return self.a_wins + self.a_forfeit_wins + 0.5 * self.draws
 
     @property
     def total_games(self) -> int:
         return len(self.games)
+
+
+def _is_forfeit(termination: str) -> bool:
+    """True for a game ended by a side failing to play: no move within the
+    time limit, or an illegal move (see play_game)."""
+    return termination.startswith(("forfeit-", "illegal-move-"))
 
 
 def run_batch(
@@ -457,10 +469,17 @@ def run_batch(
         else:
             winner_is_a = None
 
+        by_forfeit = _is_forfeit(game.termination)
         if winner_is_a is True:
-            batch.a_wins += 1
+            if by_forfeit:
+                batch.a_forfeit_wins += 1
+            else:
+                batch.a_wins += 1
         elif winner_is_a is False:
-            batch.b_wins += 1
+            if by_forfeit:
+                batch.b_forfeit_wins += 1
+            else:
+                batch.b_wins += 1
         else:
             batch.draws += 1
 
@@ -485,6 +504,8 @@ class GauntletResult:
                 "opponent": batch.engine_b,
                 "wins": batch.a_wins,
                 "losses": batch.b_wins,
+                "forfeit_wins": batch.a_forfeit_wins,
+                "forfeit_losses": batch.b_forfeit_wins,
                 "draws": batch.draws,
                 "score": batch.a_score,
                 "win_rate": win_rate,
@@ -521,9 +542,11 @@ class Standing:
     name: str
     points: float = 0.0
     games_played: int = 0
-    wins: int = 0
-    losses: int = 0
+    wins: int = 0            # all wins, including those by forfeit
+    losses: int = 0          # all losses, including those by forfeit
     draws: int = 0
+    forfeit_wins: int = 0    # of `wins`: games won because the opponent forfeited
+    forfeit_losses: int = 0  # of `losses`: games lost by forfeiting
 
 
 @dataclass
@@ -555,15 +578,19 @@ def run_tournament(
         name_a, name_b = spec_a.display_name(), spec_b.display_name()
         tally[name_a].points += batch.a_score
         tally[name_a].games_played += batch.total_games
-        tally[name_a].wins += batch.a_wins
-        tally[name_a].losses += batch.b_wins
+        tally[name_a].wins += batch.a_wins + batch.a_forfeit_wins
+        tally[name_a].losses += batch.b_wins + batch.b_forfeit_wins
         tally[name_a].draws += batch.draws
+        tally[name_a].forfeit_wins += batch.a_forfeit_wins
+        tally[name_a].forfeit_losses += batch.b_forfeit_wins
 
         tally[name_b].points += batch.total_games - batch.a_score
         tally[name_b].games_played += batch.total_games
-        tally[name_b].wins += batch.b_wins
-        tally[name_b].losses += batch.a_wins
+        tally[name_b].wins += batch.b_wins + batch.b_forfeit_wins
+        tally[name_b].losses += batch.a_wins + batch.a_forfeit_wins
         tally[name_b].draws += batch.draws
+        tally[name_b].forfeit_wins += batch.b_forfeit_wins
+        tally[name_b].forfeit_losses += batch.a_forfeit_wins
 
     tournament.standings = sorted(tally.values(), key=lambda s: s.points, reverse=True)
     return tournament
