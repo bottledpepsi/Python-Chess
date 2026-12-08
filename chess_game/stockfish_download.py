@@ -277,6 +277,12 @@ def _find_extracted_binary(search_root: Path) -> Path | None:
     return max(candidates, key=lambda p: p.stat().st_size)
 
 
+_EXPECTED_DOWNLOAD_ERRORS = (
+    OSError, urllib.error.URLError, zipfile.BadZipFile, tarfile.TarError,
+    ValueError, DigestMismatchError,
+)
+
+
 class StockfishDownloader:
     """Background download/extract task polled by the main loop.
 
@@ -401,9 +407,14 @@ class StockfishDownloader:
                 self._result_path = None
                 self._done = True
                 self._busy = False
-        except (OSError, urllib.error.URLError, zipfile.BadZipFile,
-                tarfile.TarError, ValueError, DigestMismatchError) as exc:
-            logger.warning("Stockfish download failed: %s", exc)
+        except Exception as exc:
+            # The listed types are the failures a download is expected to
+            # hit; anything else is a bug, but it must still end the task
+            # with an error message instead of a thread that dies silently.
+            if isinstance(exc, _EXPECTED_DOWNLOAD_ERRORS):
+                logger.warning("Stockfish download failed: %s", exc)
+            else:
+                logger.exception("Stockfish download failed unexpectedly")
             # Never leave a partially-downloaded or digest-mismatched
             # archive on disk for a future retry to stumble over - the
             # next start() should always fetch a fresh copy rather than
@@ -417,6 +428,11 @@ class StockfishDownloader:
                 self._error = f"Download failed: {exc}"
                 self._result_path = None
                 self._done = True
+        finally:
+            # Whatever happened above, a finished task must never leave the
+            # downloader busy: start() refuses to run while it is set, so a
+            # stuck flag would block every retry until the app restarted.
+            with self._lock:
                 self._busy = False
 
     def _download(self, url: str, dest: Path) -> None:

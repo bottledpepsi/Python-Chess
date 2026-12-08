@@ -857,3 +857,61 @@ def test_full_pipeline_succeeds_when_digest_lookup_unavailable(monkeypatch, tmp_
     path, error = downloader.take_result()
     assert error is None
     assert path is not None
+
+
+# ── Unexpected failures must leave the downloader reusable (finding B6) ──────
+
+class _Surprise(Exception):
+    """An exception type the download pipeline does not list."""
+
+
+def test_unexpected_exception_reports_an_error_and_clears_busy(monkeypatch, tmp_path):
+    import chess_game.stockfish_download as sd
+
+    def boom():
+        raise _Surprise("platform lookup exploded")
+
+    monkeypatch.setattr(sd, "_asset_url_for_current_platform", boom)
+    downloader = StockfishDownloader()
+    downloader.start(tmp_path / "sf")
+    downloader.join(timeout=5.0)
+    assert downloader.busy is False
+    path, error = downloader.take_result()
+    assert path is None
+    assert error and "platform lookup exploded" in error
+
+
+def test_downloader_can_be_retried_after_an_unexpected_exception(monkeypatch, tmp_path):
+    import chess_game.stockfish_download as sd
+
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        raise _Surprise("again")
+
+    monkeypatch.setattr(sd, "_asset_url_for_current_platform", flaky)
+    downloader = StockfishDownloader()
+    for _ in range(2):
+        downloader.start(tmp_path / "sf")
+        downloader.join(timeout=5.0)
+        assert downloader.take_result() is not None
+    assert len(calls) == 2, "the second start() was refused as still busy"
+
+
+def test_unexpected_exception_removes_a_partial_archive(monkeypatch, tmp_path):
+    import chess_game.stockfish_download as sd
+
+    install = tmp_path / "sf"
+
+    def partial_then_boom(self, url, dest):
+        dest.write_bytes(b"half")
+        raise _Surprise("connection state machine bug")
+
+    monkeypatch.setattr(sd, "_asset_url_for_current_platform", lambda: ("x.tar", "http://u"))
+    monkeypatch.setattr(sd.StockfishDownloader, "_download", partial_then_boom)
+    downloader = StockfishDownloader()
+    downloader.start(install)
+    downloader.join(timeout=5.0)
+    assert not (install / "x.tar").exists()
+    assert downloader.busy is False
