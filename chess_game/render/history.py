@@ -9,6 +9,8 @@ than this data-flow direction.
 """
 from __future__ import annotations
 
+from typing import Any
+
 import pygame
 
 from chess_game.render.aa import aa_rounded_rect
@@ -33,8 +35,9 @@ from chess_game.theme import (
 )
 
 
-def draw_history_panel(screen, panel_x, panel_w, win_w, win_h,
-                        san_history, review_ply, panel_scroll, fonts):
+def draw_history_panel(screen: pygame.Surface, panel_x: int, panel_w: int, win_w: int,
+                        win_h: int, san_history: list[str] | None, review_ply: int | None,
+                        panel_scroll: int, fonts: Any) -> Any:
     """Draw the move-history panel.
 
     Returns (ply_rects, live_btn_rect, new_panel_scroll) where ply_rects

@@ -1,13 +1,18 @@
 """Review-mode controller logic for stepping through past moves."""
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pygame
 
 from chess_game.anim import AnimationState, AnimItem
 from chess_game.layout import build_review_board, sq_to_screen
 
+if TYPE_CHECKING:
+    from chess_game.game import Game
 
-def enter_review(game, target_ply: int) -> None:
+
+def enter_review(game: Game, target_ply: int) -> None:
     """Enter review mode (or change target) and animate directly to target_ply."""
     assert game.adapter is not None
     if game.review.ply is None:
@@ -18,6 +23,9 @@ def enter_review(game, target_ply: int) -> None:
 
     if target_ply == game.review.ply:
         return
+    # review.board is set together with review.ply above (or by an earlier
+    # call), so it exists here.
+    assert game.review.board is not None and game.review.ply is not None
 
     move_list = list(game.adapter.board.move_stack)
     items: list[AnimItem] = []
@@ -51,13 +59,13 @@ def enter_review(game, target_ply: int) -> None:
         game.anim = AnimationState(items=items, start_ms=now)
 
 
-def exit_review(game) -> None:
+def exit_review(game: Game) -> None:
     """Return immediately to the live position without animating."""
     game.review.reset()
     game.anim = None
 
 
-def move_review(game, delta: int) -> None:
+def move_review(game: Game, delta: int) -> None:
     """Step review mode by `delta` plies (arrow-key navigation)."""
     if game.adapter is None:
         return

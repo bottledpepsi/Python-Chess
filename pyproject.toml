@@ -41,6 +41,42 @@ disallow_untyped_defs = false
 ignore_missing_imports = true
 exclude = ["^tests/"]
 
+# Strict typing, enabled module by module. Every module below is fully
+# annotated; the ones that are not yet (app, game, adapter, input_handler,
+# widgets, engine.bot, render.menus, render.overlays) stay on the lenient
+# global default until they are annotated and added here.
+[[tool.mypy.overrides]]
+module = [
+    "chess_game.__main__",
+    "chess_game.analysis",
+    "chess_game.anim",
+    "chess_game.assets",
+    "chess_game.bot_worker",
+    "chess_game.clock",
+    "chess_game.engine",
+    "chess_game.engine.match",
+    "chess_game.engine.piece_tables",
+    "chess_game.engine.uci_utils",
+    "chess_game.io",
+    "chess_game.layout",
+    "chess_game.log",
+    "chess_game.match_io",
+    "chess_game.render",
+    "chess_game.render.aa",
+    "chess_game.render.arrows",
+    "chess_game.render.board",
+    "chess_game.render.clocks",
+    "chess_game.render.history",
+    "chess_game.render.trays",
+    "chess_game.review",
+    "chess_game.sound",
+    "chess_game.state",
+    "chess_game.stockfish_bot_worker",
+    "chess_game.stockfish_download",
+    "chess_game.theme",
+]
+disallow_untyped_defs = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--cov=chess_game --cov-report=term-missing --strict-markers"

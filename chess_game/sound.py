@@ -1,6 +1,8 @@
 """Sound effect playback, with structured logging instead of print()."""
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pygame
 
 from chess_game.log import get_logger
@@ -11,8 +13,8 @@ class SoundManager:
     # (bypassing __init__, as some tests do) still have a sane value.
     muted = False
 
-    def __init__(self, resource_path_fn):
-        self._sounds = {}
+    def __init__(self, resource_path_fn: Callable[[str], str]) -> None:
+        self._sounds: dict[str, pygame.mixer.Sound] = {}
         self.audio_enabled = False
         # User-facing mute toggle (Preferences → Sound Effects), distinct
         # from audio_enabled (whether the mixer/device is actually

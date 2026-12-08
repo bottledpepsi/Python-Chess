@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import enum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from chess_game.game import Game
 
 
 class GameState(enum.Enum):
@@ -57,7 +61,7 @@ def can_transition(from_state: GameState, to_state: GameState) -> bool:
     return to_state in _ALLOWED.get(from_state, set())
 
 
-def transition(game, new_state: GameState) -> None:
+def transition(game: Game, new_state: GameState) -> None:
     """Move `game` to new_state.
 
     `game` is a chess_game.game.Game instance. Disallowed transitions are

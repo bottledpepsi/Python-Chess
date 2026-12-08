@@ -4,6 +4,8 @@ draw_board is pure: surface in, nothing mutated outside the surface.
 """
 from __future__ import annotations
 
+from typing import Any
+
 import chess
 import pygame
 
@@ -57,18 +59,18 @@ def square_screen_pos(sq: int, board_flipped: bool) -> tuple[int, int]:
 
 
 def draw_board(
-    board_surf,
-    board,
-    piece_imgs,
-    board_theme_name,
-    board_flipped,
-    check_sq,
-    last_move,
-    sel_sq,
-    targets,
-    suppress,
-    kb_cursor_sq=None,
-):
+    board_surf: pygame.Surface,
+    board: chess.Board,
+    piece_imgs: dict[tuple[int, bool], pygame.Surface],
+    board_theme_name: str,
+    board_flipped: bool,
+    check_sq: int | None,
+    last_move: chess.Move | None,
+    sel_sq: int | None,
+    targets: Any,
+    suppress: Any,
+    kb_cursor_sq: int | None = None,
+) -> None:
     """Draw squares, highlights, pieces, and move indicators onto board_surf.
 
     Pure: takes the surface and all the data it needs, mutates only that
@@ -119,7 +121,7 @@ def draw_board(
                 pygame.draw.rect(board_surf, FOCUS_RING, rect, KB_CURSOR_WIDTH)
 
 
-def draw_labels(screen, board_flipped, fonts):
+def draw_labels(screen: pygame.Surface, board_flipped: bool, fonts: Any) -> None:
     """Draw rank and file labels around the board.
 
     Clear the label gutters so old labels don't persist after a board flip.
@@ -206,7 +208,9 @@ def eval_target_ratio(eval_cp: int | None, is_mate: bool, mate_in: int | None) -
     return _eval_to_ratio(eval_cp if eval_cp is not None else 0)
 
 
-def draw_eval_bar(screen, eval_cp, board_flipped, is_mate, mate_in, fonts, display_ratio=None):
+def draw_eval_bar(screen: pygame.Surface, eval_cp: int | None, board_flipped: bool,
+                  is_mate: bool, mate_in: int | None, fonts: Any,
+                  display_ratio: float | None = None) -> None:
     """Draw the analysis eval bar and its label.
 
     Mate scores peg fully to the mating side and use an M label. If

@@ -16,6 +16,8 @@ captures (of white's pieces); when flipped, white sits on top.
 """
 from __future__ import annotations
 
+from typing import Any
+
 import chess
 import pygame
 
@@ -33,16 +35,16 @@ _NOTATION_TO_PT = {
 _TRAY_ORDER = [chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT, chess.PAWN]
 
 
-def group_captures(pieces):
+def group_captures(pieces: list[dict[str, Any]]) -> list[tuple[int, str, int]]:
     """Group raw captured-piece dicts into (piece_type, color, count) tuples,
     ordered queen -> rook -> bishop -> knight -> pawn, white before black."""
-    counts = {}
+    counts: dict[tuple[int, str], int] = {}
     for info in pieces:
         pt = _NOTATION_TO_PT.get(info['notation'], chess.PAWN)
         color = info['color']
         key = (pt, color)
         counts[key] = counts.get(key, 0) + 1
-    result = []
+    result: list[tuple[int, str, int]] = []
     for pt in _TRAY_ORDER:
         for color in ('white', 'black'):
             k = (pt, color)
@@ -51,8 +53,10 @@ def group_captures(pieces):
     return result
 
 
-def draw_tray(surface, panel_x, y0, pieces, label, fonts, tray_imgs,
-              lead=0, thinking=False, think_dots=0, thinking_label='Bot is thinking'):
+def draw_tray(surface: pygame.Surface, panel_x: int, y0: int, pieces: list[dict[str, Any]],
+              label: str, fonts: Any, tray_imgs: dict[str, pygame.Surface],
+              lead: int = 0, thinking: bool = False, think_dots: int = 0,
+              thinking_label: str = 'Bot is thinking') -> None:
     """Draw one capture tray onto `surface`. Pure - no globals.
 
     thinking_label lets callers other than BOT mode (namely
@@ -94,9 +98,10 @@ def draw_tray(surface, panel_x, y0, pieces, label, fonts, tray_imgs,
         surface.blit(lead_s, (cx + 6, cy_icon + 6))
 
 
-def draw_trays(surface, panel_x, bottom_y, adapter, board_flipped,
-                fonts, tray_imgs, top_thinking, bottom_thinking, think_dots,
-                engine_notes=None):
+def draw_trays(surface: pygame.Surface, panel_x: int, bottom_y: int, adapter: Any,
+                board_flipped: bool, fonts: Any, tray_imgs: dict[str, pygame.Surface],
+                top_thinking: bool, bottom_thinking: bool, think_dots: int,
+                engine_notes: dict[str, str] | None = None) -> None:
     """Draw both trays with the label correctly matched to the data.
 
     engine_notes, when given, is {'white': str, 'black': str} — each

@@ -30,6 +30,8 @@ the existing tray bar doesn't need to be resized or gain new chrome.
 """
 from __future__ import annotations
 
+from typing import Any
+
 import chess
 import pygame
 
@@ -49,7 +51,8 @@ _LOW_TIME_COLOR = (220, 80, 80)
 _INACTIVE_DIM = (130, 130, 130)
 
 
-def _draw_one_clock(surface, rect, label_text, is_active, is_low, is_flagged, fonts):
+def _draw_one_clock(surface: pygame.Surface, rect: pygame.Rect, label_text: str,
+                    is_active: bool, is_low: bool, is_flagged: bool, fonts: Any) -> None:
     """Draw a single digital clock readout inside `rect`."""
     if is_flagged:
         bg = (50, 26, 26)
@@ -71,7 +74,8 @@ def _draw_one_clock(surface, rect, label_text, is_active, is_low, is_flagged, fo
     surface.blit(digits, digits.get_rect(center=rect.center))
 
 
-def draw_clocks(surface, panel_x, bottom_y, game, fonts, board_flipped):
+def draw_clocks(surface: pygame.Surface, panel_x: int, bottom_y: int, game: Any,
+                fonts: Any, board_flipped: bool) -> None:
     """Draw both PvP clocks onto `surface`, right-aligned inside the top
     and bottom capture trays. No-op when the game is untimed
     (game.clock is None) — covers both untimed PvP and all bot games.

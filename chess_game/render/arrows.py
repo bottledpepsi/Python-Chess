@@ -4,6 +4,7 @@ board_flipped global swapped for an explicit parameter.
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import pygame
 
@@ -19,7 +20,8 @@ from chess_game.theme import (
 )
 
 
-def _draw_arrow(surface, start, end, color, width=ARROW_WIDTH, head_size=ARROW_HEAD_SIZE):
+def _draw_arrow(surface: pygame.Surface, start: tuple[int, int], end: tuple[int, int],
+                color: Any, width: int = ARROW_WIDTH, head_size: int = ARROW_HEAD_SIZE) -> None:
     sx, sy = start
     ex, ey = end
     dx = ex - sx
@@ -52,7 +54,8 @@ def _draw_arrow(surface, start, end, color, width=ARROW_WIDTH, head_size=ARROW_H
     aa_polygon(surface, color, [tip, wing1, wing2])
 
 
-def _draw_polyline_arrow(surface, points, color, width=ARROW_WIDTH, head_size=ARROW_HEAD_SIZE):
+def _draw_polyline_arrow(surface: pygame.Surface, points: list[tuple[int, int]], color: Any,
+                         width: int = ARROW_WIDTH, head_size: int = ARROW_HEAD_SIZE) -> None:
     if len(points) < 2:
         return
     for i in range(len(points) - 1):
@@ -71,7 +74,8 @@ def _draw_polyline_arrow(surface, points, color, width=ARROW_WIDTH, head_size=AR
 _overlay_cache: tuple[tuple, pygame.Surface] | None = None
 
 
-def _arrow_overlay(all_arrows, arrow_theme_name, board_flipped):
+def _arrow_overlay(all_arrows: Any, arrow_theme_name: str,
+                   board_flipped: bool) -> pygame.Surface:
     global _overlay_cache
     key = (tuple(all_arrows), arrow_theme_name, bool(board_flipped))
     if _overlay_cache is not None and _overlay_cache[0] == key:
@@ -85,7 +89,8 @@ def _arrow_overlay(all_arrows, arrow_theme_name, board_flipped):
     return arrow_surf
 
 
-def draw_board_arrow_overlay(screen, all_arrows, arrow_theme_name, board_flipped):
+def draw_board_arrow_overlay(screen: pygame.Surface, all_arrows: Any, arrow_theme_name: str,
+                             board_flipped: bool) -> None:
     """Blit all annotation arrows onto `screen` at the board's position.
     Pure: takes all_arrows explicitly rather than reading a module global.
     The rendered overlay is reused while the arrows, theme and board
