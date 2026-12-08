@@ -989,6 +989,10 @@ class InputHandler:
         g = app.game
         assert g.adapter is not None
         result = g.adapter.complete_promotion(piece_type)
+        if result is None:
+            # No promotion was pending, or the board changed under it, so no
+            # move was made: the clock, sounds, save and turn must not move.
+            return
         if g.state == GameState.PVP and g.clock is not None:
             g.clock.switch()
         is_check = g.adapter.check_square is not None

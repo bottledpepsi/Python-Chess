@@ -1245,3 +1245,44 @@ def test_flag_fall_during_review_ends_the_game(app, monkeypatch):
     app._tick_chess_clock()
     assert app.game.game_over is True
     assert app.game.winner_result == ("Black Wins!", "on Time")
+
+
+# ── Clock after a rejected promotion (finding B9) ────────────────────────────
+
+def _timed_promotion_position(app):
+    app.game.state = GameState.PVP
+    app.start_game()
+    app.game.maybe_create_clock("3+2")
+    app.game.adapter.board.set_fen("8/P6k/8/8/8/8/8/K7 w - - 0 1")
+    app.game.adapter.select_square = None if False else None
+    return app.game
+
+
+def test_rejected_promotion_does_not_switch_the_clock(app):
+    g = _timed_promotion_position(app)
+    assert g.adapter.promotion_pending is None
+    active_before = g.clock.active
+    moves_before = len(g.adapter.board.move_stack)
+    app.input._complete_promotion(chess.QUEEN)      # nothing is pending
+    assert g.clock.active == active_before
+    assert len(g.adapter.board.move_stack) == moves_before
+    assert g.anim is None
+
+
+def test_promotion_that_became_illegal_does_not_switch_the_clock(app):
+    g = _timed_promotion_position(app)
+    g.adapter.promotion_pending = chess.Move(chess.A7, chess.A8)
+    g.adapter.board.set_fen("8/8/8/8/8/8/8/K6k w - - 0 1")   # board changed underneath
+    active_before = g.clock.active
+    app.input._complete_promotion(chess.QUEEN)
+    assert g.clock.active == active_before
+    assert g.adapter.promotion_pending is None
+
+
+def test_valid_promotion_still_switches_the_clock(app):
+    g = _timed_promotion_position(app)
+    g.adapter.promotion_pending = chess.Move(chess.A7, chess.A8)
+    active_before = g.clock.active
+    app.input._complete_promotion(chess.QUEEN)
+    assert g.clock.active != active_before
+    assert g.adapter.board.piece_at(chess.A8).piece_type == chess.QUEEN
