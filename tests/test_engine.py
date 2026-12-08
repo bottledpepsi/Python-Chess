@@ -552,3 +552,59 @@ def test_full_table_evicts_the_oldest_entry_first(monkeypatch):
 def test_table_cap_matches_the_documented_memory_budget():
     approx_bytes_per_entry = 217     # measured in the analysis report
     assert bot_mod._MAX_TT_SIZE * approx_bytes_per_entry <= 60 * 1024 * 1024
+
+
+# ── Static evaluation (bitboard scan) ────────────────────────────────────────
+
+def _reference_phase(board):
+    raw = 0
+    for piece_type, weight in bot_mod._PHASE_WEIGHTS.items():
+        raw += weight * len(board.pieces(piece_type, chess.WHITE))
+        raw += weight * len(board.pieces(piece_type, chess.BLACK))
+    return max(0, min(bot_mod._PHASE_MAX, raw))
+
+
+def _reference_evaluate(board, bot_color):
+    """The original piece_map() implementation, kept as the specification."""
+    score = 0
+    phase = _reference_phase(board)
+    inv_phase = bot_mod._PHASE_MAX - phase
+    for sq, piece in board.piece_map().items():
+        material, mid_pst, end_pst = bot_mod._PT_MAP[piece.piece_type]
+        idx = bot_mod._PST_INDEX[piece.color][sq]
+        tapered = (mid_pst[idx] * phase + end_pst[idx] * inv_phase) // bot_mod._PHASE_MAX
+        score += (material + tapered) if piece.color == bot_color else -(material + tapered)
+    return score
+
+
+def _random_positions(count=150, seed=1234):
+    import random
+
+    rng = random.Random(seed)
+    for _ in range(count):
+        board = chess.Board()
+        for _ply in range(rng.randint(0, 120)):
+            moves = list(board.legal_moves)
+            if not moves:
+                break
+            board.push(rng.choice(moves))
+        yield board
+
+
+def test_bitboard_evaluate_matches_the_piece_map_reference():
+    for board in _random_positions():
+        for color in (chess.WHITE, chess.BLACK):
+            assert bot_mod._evaluate(board, color) == _reference_evaluate(board, color), board.fen()
+
+
+def test_bitboard_phase_matches_the_reference():
+    for board in _random_positions():
+        assert bot_mod._phase(board) == _reference_phase(board), board.fen()
+
+
+def test_evaluate_does_not_build_a_piece_map(monkeypatch):
+    def forbidden(self, *args, **kwargs):
+        raise AssertionError("_evaluate must not call piece_map()")
+
+    monkeypatch.setattr(chess.Board, "piece_map", forbidden)
+    assert isinstance(bot_mod._evaluate(chess.Board(), chess.WHITE), int)

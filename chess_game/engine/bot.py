@@ -149,10 +149,12 @@ _PHASE_WEIGHTS = {
 
 def _phase(board):
     """Estimate game phase from non-pawn material: 0 = endgame, 24 = opening."""
-    raw = 0
-    for piece_type, weight in _PHASE_WEIGHTS.items():
-        raw += weight * len(board.pieces(piece_type, chess.WHITE))
-        raw += weight * len(board.pieces(piece_type, chess.BLACK))
+    raw = (
+        _PHASE_WEIGHTS[chess.KNIGHT] * chess.popcount(board.knights)
+        + _PHASE_WEIGHTS[chess.BISHOP] * chess.popcount(board.bishops)
+        + _PHASE_WEIGHTS[chess.ROOK] * chess.popcount(board.rooks)
+        + _PHASE_WEIGHTS[chess.QUEEN] * chess.popcount(board.queens)
+    )
     return max(0, min(_PHASE_MAX, raw))
 
 
@@ -180,18 +182,32 @@ def _pst_index(sq, color):
 # ── Static evaluation ─────────────────────────────────────────────────────────
 
 def _evaluate(board, bot_color):
-    """Evaluate board material and phase-weighted positional value."""
-    score = 0
+    """Evaluate board material and phase-weighted positional value.
+
+    Walks the piece bitboards directly. Building ``board.piece_map()`` (a
+    dict of every piece) and iterating it cost roughly two thirds of each
+    call; this scan allocates nothing per piece.
+    """
     pt_map = _PT_MAP
-    pst_index = _PST_INDEX
     phase = _phase(board)
     inv_phase = _PHASE_MAX - phase
-    for sq, piece in board.piece_map().items():
-        material, mid_pst, end_pst = pt_map[piece.piece_type]
-        idx = pst_index[piece.color][sq]
-        tapered_pst = (mid_pst[idx] * phase + end_pst[idx] * inv_phase) // _PHASE_MAX
-        val = material + tapered_pst
-        score += val if piece.color == bot_color else -val
+    score = 0
+    for color in (chess.WHITE, chess.BLACK):
+        own = board.occupied_co[color]
+        idx_of = _PST_INDEX[color]
+        side_total = 0
+        for piece_type, bitboard in (
+            (chess.PAWN, board.pawns), (chess.KNIGHT, board.knights),
+            (chess.BISHOP, board.bishops), (chess.ROOK, board.rooks),
+            (chess.QUEEN, board.queens), (chess.KING, board.kings),
+        ):
+            material, mid_pst, end_pst = pt_map[piece_type]
+            for sq in chess.scan_forward(bitboard & own):
+                idx = idx_of[sq]
+                side_total += material + (
+                    mid_pst[idx] * phase + end_pst[idx] * inv_phase
+                ) // _PHASE_MAX
+        score += side_total if color == bot_color else -side_total
     return score
 
 
