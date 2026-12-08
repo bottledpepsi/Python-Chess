@@ -43,4 +43,7 @@ exclude = ["^tests/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=chess_game --cov-report=term-missing"
+addopts = "--cov=chess_game --cov-report=term-missing --strict-markers"
+markers = [
+    "slow: plays full engine games or runs long searches; deselect with -m 'not slow'",
+]
