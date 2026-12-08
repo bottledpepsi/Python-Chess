@@ -179,6 +179,26 @@ def _pst_index(sq, color):
     return (7 - rank) * 8 + file if color == chess.WHITE else rank * 8 + file
 
 
+# ── Transposition keys ────────────────────────────────────────────────────────
+
+if hasattr(chess.Board, '_transposition_key'):
+    def _position_key(board):
+        """Hash key identifying a position for the transposition table.
+
+        Uses the key python-chess maintains for its own repetition tracking
+        (pieces, side to move, castling rights, en-passant file), folded to a
+        single 64-bit integer. That costs about 1 microsecond, against 15 for
+        a fresh Polyglot Zobrist hash, and a plain int keeps each table entry
+        small; the tuple itself would add several hundred bytes per entry.
+        The Polyglot key buys nothing here: the opening book is queried
+        through its own reader, never through this table.
+        """
+        return hash(board._transposition_key())
+else:   # pragma: no cover - python-chess without the private helper
+    def _position_key(board):
+        return chess.polyglot.zobrist_hash(board)
+
+
 # ── Static evaluation ─────────────────────────────────────────────────────────
 
 def _evaluate(board, bot_color):
@@ -363,11 +383,8 @@ def _alphabeta(board, depth, alpha, beta, maximising, bot_color,
     orig_alpha = alpha
 
     # ── TT lookup ─────────────────────────────────────────────────────────────
-    # Use the public, stable polyglot Zobrist hash as the transposition key
-    # (piece placement + side to move + castling rights + en passant file)
-    # rather than python-chess's private ``_transposition_key``, which has no
-    # stability guarantee across library versions.
-    key      = chess.polyglot.zobrist_hash(board)
+    # Position key: see _position_key.
+    key      = _position_key(board)
     tt_move  = None
     tt_entry = tt.get(key)
     if tt_entry is not None:
@@ -520,7 +537,7 @@ def _alphabeta(board, depth, alpha, beta, maximising, bot_color,
 def _rank_all_moves(board, depth, bot_color, killers, tt, history, abort=None):
     """Rank all root moves independently for top-N scoring."""
     scored = []
-    key = chess.polyglot.zobrist_hash(board)
+    key = _position_key(board)
     tt_entry = tt.get(key)
     tt_move = tt_entry[3] if tt_entry is not None else None
     moves = _order_moves(

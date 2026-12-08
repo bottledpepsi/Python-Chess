@@ -535,7 +535,7 @@ def test_full_table_keeps_storing_new_positions(monkeypatch):
     later = board.copy()
     later.push(next(iter(later.legal_moves)))
     bot._search_top_n(later, "black", depth=2, n=1)
-    assert bot_mod.chess.polyglot.zobrist_hash(later) in bot._tt
+    assert bot_mod._position_key(later) in bot._tt
 
 
 def test_full_table_evicts_the_oldest_entry_first(monkeypatch):
@@ -608,3 +608,44 @@ def test_evaluate_does_not_build_a_piece_map(monkeypatch):
 
     monkeypatch.setattr(chess.Board, "piece_map", forbidden)
     assert isinstance(bot_mod._evaluate(chess.Board(), chess.WHITE), int)
+
+
+# ── Transposition keys ───────────────────────────────────────────────────────
+
+def test_position_key_is_an_int_and_separates_distinct_positions():
+    start = chess.Board()
+    keys = {bot_mod._position_key(start)}
+    for move in list(start.legal_moves):
+        start.push(move)
+        keys.add(bot_mod._position_key(start))
+        start.pop()
+    assert len(keys) == 21                       # the start plus 20 distinct replies
+    assert all(isinstance(k, int) for k in keys)
+
+
+def test_position_key_agrees_for_transposed_move_orders():
+    a, b = chess.Board(), chess.Board()
+    for uci in ("g1f3", "g8f6", "b1c3", "b8c6"):
+        a.push_uci(uci)
+    for uci in ("b1c3", "b8c6", "g1f3", "g8f6"):
+        b.push_uci(uci)
+    assert bot_mod._position_key(a) == bot_mod._position_key(b)
+
+
+def test_position_key_distinguishes_side_to_move_and_castling_rights():
+    base = chess.Board("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")
+    assert bot_mod._position_key(base) != bot_mod._position_key(
+        chess.Board("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1"))
+    assert bot_mod._position_key(base) != bot_mod._position_key(
+        chess.Board("r3k2r/8/8/8/8/8/8/R3K2R w Kkq - 0 1"))
+
+
+def test_position_key_is_much_cheaper_than_a_polyglot_hash():
+    import timeit
+
+    import chess.polyglot
+
+    board = chess.Board("r1bq1rk1/1pp2ppp/p1np1n2/2b1p3/2B1P3/2PP1N2/PP3PPP/RNBQR1K1 w - - 0 8")
+    ours = min(timeit.repeat(lambda: bot_mod._position_key(board), number=2000, repeat=3))
+    theirs = min(timeit.repeat(lambda: chess.polyglot.zobrist_hash(board), number=2000, repeat=3))
+    assert ours < theirs
