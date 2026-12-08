@@ -1010,10 +1010,15 @@ class App:
     def _tick_chess_clock(self) -> None:
         """Advance the PvP chess clock once per frame and handle flag-fall.
 
-        Gated exactly like _apply_bot_move's animation guard, plus the
-        PVP-only and game-over checks: the clock must not run during
-        animation, review mode, or once the game has already ended (either
-        by a normal result or by an earlier flag-fall on a previous frame).
+        Gated like _apply_bot_move's animation guard, plus the PVP-only and
+        game-over checks: the clock must not run during animation or once
+        the game has already ended (either by a normal result or by an
+        earlier flag-fall on a previous frame).
+
+        Review mode does not pause it. Looking at earlier moves is not a
+        pause in a real game, and freezing the display only to charge all
+        the elapsed time in one jump when review closes misleads the player
+        about how much time remains.
 
         No-op whenever g.clock is None, which covers both untimed PvP
         games and every bot game (bot games never have a clock at all -
@@ -1022,7 +1027,7 @@ class App:
         g = self.game
         if g.state != GameState.PVP or g.clock is None:
             return
-        if g.game_over or g.review.active:
+        if g.game_over:
             return
         is_animating = g.anim is not None and g.anim.is_animating(pygame.time.get_ticks())
         if is_animating:

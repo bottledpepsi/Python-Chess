@@ -1188,3 +1188,60 @@ def test_every_preference_survives_the_shared_writer(app):
         "fullscreen": True, "stockfish_path": "/opt/sf", "bot_engine_pref": "stockfish",
         "bot_elo": 2100, "default_time_control": "5+0", "sound_enabled": False,
     }
+
+
+# ── Chess clock while review mode is open (finding B7) ───────────────────────
+
+def _open_review(app):
+    from chess_game.review import enter_review
+
+    app.game.adapter.apply_move(chess.Move.from_uci("e2e4"))
+    enter_review(app.game, 0)
+    app.game.anim = None
+    assert app.game.review.active
+
+
+def _close_review(app):
+    app.game.review.ply = None
+    assert not app.game.review.active
+
+
+def _timed_pvp_game(app, monkeypatch):
+    now = {"t": 1000}
+    monkeypatch.setattr(pygame.time, "get_ticks", lambda: now["t"])
+    app.game.state = GameState.PVP
+    app.start_game()
+    app.game.maybe_create_clock("3+2")
+    app.game.anim = None
+    app._tick_chess_clock()            # establishes the baseline tick
+    return now
+
+
+def test_clock_keeps_running_while_review_is_open(app, monkeypatch):
+    now = _timed_pvp_game(app, monkeypatch)
+    start = app.game.clock.times[chess.WHITE]
+    _open_review(app)
+    now["t"] += 10_000
+    app._tick_chess_clock()
+    assert app.game.clock.times[chess.WHITE] == start - 10_000
+
+
+def test_clock_is_not_charged_twice_when_review_closes(app, monkeypatch):
+    now = _timed_pvp_game(app, monkeypatch)
+    start = app.game.clock.times[chess.WHITE]
+    _open_review(app)
+    now["t"] += 10_000
+    app._tick_chess_clock()
+    _close_review(app)
+    now["t"] += 16
+    app._tick_chess_clock()
+    assert app.game.clock.times[chess.WHITE] == start - 10_016
+
+
+def test_flag_fall_during_review_ends_the_game(app, monkeypatch):
+    now = _timed_pvp_game(app, monkeypatch)
+    _open_review(app)
+    now["t"] += 10 * 60_000
+    app._tick_chess_clock()
+    assert app.game.game_over is True
+    assert app.game.winner_result == ("Black Wins!", "on Time")
