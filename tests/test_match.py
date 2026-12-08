@@ -459,7 +459,7 @@ def test_native_player_forfeits_on_timeout_without_hanging(monkeypatch):
     from chess_game.engine.bot import ChessBot
     from chess_game.engine.match import _NativePlayer
 
-    def _slow_get_move(self, board, color, difficulty_level=10, abort=None):
+    def _slow_get_move(self, board, color, difficulty_level=10, abort=None, **_kwargs):
         time.sleep(2.0)
         return None
 
@@ -679,3 +679,33 @@ def test_real_stockfish_vs_native_game_completes():
     result = play_game(white, black, per_move_timeout_s=15.0, per_game_timeout_s=120.0)
     assert result.moves, "expected at least one move against real Stockfish"
     assert result.result in ("1-0", "0-1", "1/2-1/2", "*")
+
+
+# ── Native engine-match moves are not padded (finding B11) ───────────────────
+
+def test_native_player_requests_no_minimum_think_time(monkeypatch):
+    from chess_game.engine.match import _NativePlayer
+
+    seen = {}
+
+    def fake_get_move(self, board, color, difficulty_level=10, abort=None,
+                      min_think_time_s=1.0, time_limit_s=None):
+        seen["min_think_time_s"] = min_think_time_s
+        return next(iter(board.legal_moves))
+
+    monkeypatch.setattr("chess_game.engine.bot.ChessBot.get_move", fake_get_move)
+    player = _NativePlayer(EngineSpec(kind="native", name="N", difficulty=1))
+    move = player.pick_move(chess.Board(), timeout_s=5.0)
+    assert move is not None
+    assert seen["min_think_time_s"] == 0.0
+
+
+def test_native_player_moves_are_not_padded_to_one_second():
+    import time
+
+    from chess_game.engine.match import _NativePlayer
+
+    player = _NativePlayer(EngineSpec(kind="native", name="N", difficulty=1, book_path=None))
+    t0 = time.perf_counter()
+    assert player.pick_move(chess.Board(), timeout_s=5.0) is not None
+    assert time.perf_counter() - t0 < 0.9

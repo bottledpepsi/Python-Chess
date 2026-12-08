@@ -156,6 +156,10 @@ class _NativePlayer(_EnginePlayer):
             try:
                 result["move"] = self._bot.get_move(
                     board_copy, turn_color, self._spec.difficulty, abort=abort,
+                    # The match loop paces itself and enforces its own
+                    # timeouts; the default one-second floor would only add
+                    # a second to every native move of every batch game.
+                    min_think_time_s=0.0,
                 )
             except SearchAborted:
                 result["move"] = None
