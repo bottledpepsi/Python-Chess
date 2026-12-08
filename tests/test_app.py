@@ -993,3 +993,28 @@ def test_continue_with_an_unknown_player_colour_shows_the_error_not_a_game(app):
     }), encoding="utf-8")
     assert app.safe_read_save("bot") is None
     assert app.pending_corrupt_error is not None
+
+
+@pytest.mark.parametrize("exc", [AttributeError("x"), TypeError("x"), ValueError("x"), KeyError("x")])
+def test_safe_read_save_turns_any_unexpected_error_into_a_notice(app, monkeypatch, exc):
+    """Finding B3's last line of defence: whatever read_save raises, the
+    player gets the 'could not be read' notice, not the crash screen."""
+    from chess_game import io as save_io
+
+    def boom(mode):
+        raise exc
+
+    monkeypatch.setattr(save_io, "read_save", boom)
+    assert app.safe_read_save("pvp") is None
+    assert app.pending_corrupt_error == 'Your saved game could not be read.'
+
+
+def test_safe_read_save_still_returns_valid_data(app):
+    import chess
+
+    from chess_game import io as save_io
+
+    save_io.write_save("pvp", [chess.Move.from_uci("e2e4")])
+    data = app.safe_read_save("pvp")
+    assert data is not None and len(data.moves) == 1
+    assert app.pending_corrupt_error is None

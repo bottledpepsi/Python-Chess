@@ -24,7 +24,7 @@ from chess_game.clock import TIME_CONTROL_PRESETS, Clock
 from chess_game.engine.bot import ChessBot
 from chess_game.game import Game
 from chess_game.input_handler import InputHandler
-from chess_game.log import configure_logging
+from chess_game.log import configure_logging, get_logger
 from chess_game.render import arrows as render_arrows
 from chess_game.render import board as render_board
 from chess_game.render import clocks as render_clocks
@@ -454,6 +454,15 @@ class App:
         try:
             return save_io.read_save(mode)
         except save_io.CorruptSaveError:
+            self.pending_corrupt_error = 'Your saved game could not be read.'
+            return None
+        except Exception:
+            # read_save converts every failure it knows about into
+            # CorruptSaveError. Anything else is an oversight in the reader;
+            # it must still end in a notice for the player, never in the
+            # crash handler, because the save file is the player's data and
+            # nothing about reading it justifies taking the app down.
+            get_logger().exception('Unexpected error reading the %s save', mode)
             self.pending_corrupt_error = 'Your saved game could not be read.'
             return None
 
