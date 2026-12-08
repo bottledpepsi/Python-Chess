@@ -442,3 +442,37 @@ def test_quiesce_still_searches_a_capture_that_wins_the_queen():
     stand_pat = bot_mod._evaluate(board, chess.WHITE)
     score = bot_mod._quiesce(board, -bot_mod.INF, bot_mod.INF, True, chess.WHITE)
     assert score >= stand_pat + bot_mod._MATERIAL[chess.QUEEN] - 100
+
+
+# ── Quiescence depth cap ─────────────────────────────────────────────────────
+
+# Both sides keep recapturing on d5: a long exchange sequence.
+_EXCHANGE_FEN = "3r2k1/3r4/8/3p4/8/8/3R4/3R2K1 w - - 0 1"
+
+
+def test_quiesce_depth_cap_returns_the_static_score(monkeypatch):
+    monkeypatch.setattr(bot_mod, "_QUIESCE_MAX_DEPTH", 0)
+    board = chess.Board(_EXCHANGE_FEN)
+    expected = bot_mod._evaluate(board, chess.WHITE)
+    evaluations = _count_evaluations(monkeypatch)
+    score = bot_mod._quiesce(board, -bot_mod.INF, bot_mod.INF, True, chess.WHITE)
+    assert score == expected
+    assert len(evaluations) == 1   # stand-pat only; no capture was followed
+
+
+def test_quiesce_depth_cap_bounds_the_number_of_nodes(monkeypatch):
+    board = chess.Board(_EXCHANGE_FEN)
+    sizes = {}
+    for cap in (1, 2, 8):
+        monkeypatch.setattr(bot_mod, "_QUIESCE_MAX_DEPTH", cap)
+        evaluations = _count_evaluations(monkeypatch)
+        bot_mod._quiesce(board, -bot_mod.INF, bot_mod.INF, True, chess.WHITE)
+        sizes[cap] = len(evaluations)
+        monkeypatch.undo()
+    assert sizes[1] <= sizes[2] <= sizes[8]
+    # With a cap of 1 only the root and its direct captures are evaluated.
+    assert sizes[1] <= 1 + len(list(board.generate_legal_captures()))
+
+
+def test_quiesce_depth_cap_default_is_positive():
+    assert bot_mod._QUIESCE_MAX_DEPTH >= 4

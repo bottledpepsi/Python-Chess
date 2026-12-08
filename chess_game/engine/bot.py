@@ -198,6 +198,11 @@ def _ordered_captures(board):
 # the plain material gain does not account for.
 _DELTA_MARGIN = 200
 
+# Hard cap on consecutive captures followed inside one quiescence call. Long
+# exchange sequences are rarely decisive past this point, and the cap bounds
+# the size of the tree in capture-rich positions.
+_QUIESCE_MAX_DEPTH = 8
+
 
 def _capture_gain(board, move):
     """Most material the side to move can win with *move* (victim value plus
@@ -209,11 +214,12 @@ def _capture_gain(board, move):
     return gain
 
 
-def _quiesce(board, alpha, beta, maximising, bot_color, abort=None):
+def _quiesce(board, alpha, beta, maximising, bot_color, abort=None, qdepth=0):
     """
     Capture-only search past depth 0 to avoid the horizon effect.
     Stand-pat score acts as a lower bound — the side to move can always
-    choose not to capture.
+    choose not to capture. *qdepth* counts the captures already followed;
+    at _QUIESCE_MAX_DEPTH the static score is returned as is.
     """
     if abort is not None and abort.is_set():
         raise SearchAborted()
@@ -225,6 +231,8 @@ def _quiesce(board, alpha, beta, maximising, bot_color, abort=None):
         return INF if outcome.winner == bot_color else -INF
 
     stand_pat = _evaluate(board, bot_color)
+    if qdepth >= _QUIESCE_MAX_DEPTH:
+        return stand_pat
     if maximising:
         if stand_pat >= beta:
             return beta
@@ -233,7 +241,7 @@ def _quiesce(board, alpha, beta, maximising, bot_color, abort=None):
             if stand_pat + _capture_gain(board, move) + _DELTA_MARGIN < alpha:
                 continue   # cannot raise the score back to alpha
             board.push(move)
-            score = _quiesce(board, alpha, beta, False, bot_color, abort)
+            score = _quiesce(board, alpha, beta, False, bot_color, abort, qdepth + 1)
             board.pop()
             alpha = max(alpha, score)
             if alpha >= beta:
@@ -247,7 +255,7 @@ def _quiesce(board, alpha, beta, maximising, bot_color, abort=None):
             if stand_pat - _capture_gain(board, move) - _DELTA_MARGIN > beta:
                 continue   # cannot lower the score back to beta
             board.push(move)
-            score = _quiesce(board, alpha, beta, True, bot_color, abort)
+            score = _quiesce(board, alpha, beta, True, bot_color, abort, qdepth + 1)
             board.pop()
             beta = min(beta, score)
             if beta <= alpha:
