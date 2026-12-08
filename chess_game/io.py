@@ -163,6 +163,54 @@ def write_preferences(board_theme: str, arrow_theme: str, reduced_motion: bool =
         logger.exception("Failed to save preferences")
 
 
+_BOT_ENGINE_PREFS = ("native", "stockfish")
+
+
+def _pref_str(payload: dict[str, Any], key: str, default: str) -> str:
+    value = payload.get(key, default)
+    return value if isinstance(value, str) else default
+
+
+def _pref_bool(payload: dict[str, Any], key: str, default: bool) -> bool:
+    # bool() would turn the string "false" into True, so only real booleans
+    # are accepted; anything else falls back to the default.
+    value = payload.get(key, default)
+    return value if isinstance(value, bool) else default
+
+
+def _parse_preferences(payload: Any) -> dict[str, Any]:
+    """Validate a decoded preferences document field by field.
+
+    One bad value falls back to that field's default instead of discarding
+    the player's other settings. A document that is not a JSON object yields
+    no preferences at all.
+    """
+    if not isinstance(payload, dict):
+        get_logger().warning("Preferences file is not a JSON object; ignoring it")
+        return {}
+    elo = payload.get("bot_elo", 1500)
+    if isinstance(elo, bool) or not isinstance(elo, int):
+        elo = 1500
+    engine_pref = _pref_str(payload, "bot_engine_pref", "native")
+    if engine_pref not in _BOT_ENGINE_PREFS:
+        engine_pref = "native"
+    return {
+        "board_theme": _pref_str(payload, "board_theme", ""),
+        "arrow_theme": _pref_str(payload, "arrow_theme", ""),
+        # Old preference files predate several of these fields; the defaults
+        # reproduce the app's behaviour from before each one existed.
+        "reduced_motion": _pref_bool(payload, "reduced_motion", False),
+        "fullscreen": _pref_bool(payload, "fullscreen", False),
+        # "" means "use PATH / default" (see AnalysisWorker).
+        "stockfish_path": _pref_str(payload, "stockfish_path", ""),
+        "bot_engine_pref": engine_pref,
+        "bot_elo": elo,
+        # "none" means untimed.
+        "default_time_control": _pref_str(payload, "default_time_control", "none"),
+        "sound_enabled": _pref_bool(payload, "sound_enabled", True),
+    }
+
+
 def read_preferences() -> dict[str, Any]:
     """Read preferences, migrating the legacy key=value text format if present."""
     logger = get_logger()
@@ -174,35 +222,11 @@ def read_preferences() -> dict[str, Any]:
         try:
             with open(path, encoding="utf-8") as f:
                 payload = json.load(f)
-            prefs = {
-                "board_theme": payload.get("board_theme", ""),
-                "arrow_theme": payload.get("arrow_theme", ""),
-                # Old preference files predate this field, so default to False.
-                "reduced_motion": bool(payload.get("reduced_motion", False)),
-                "fullscreen": bool(payload.get("fullscreen", False)),
-                # Old preference files predate this field too; "" means
-                # "use PATH / default" (see AnalysisWorker).
-                "stockfish_path": str(payload.get("stockfish_path", "")),
-                # Old preference files predate these two as well, so
-                # default to the native engine at a mid-range ELO —
-                # matches StockfishBotWorker.DEFAULT_ELO without importing
-                # that module here just for one constant.
-                "bot_engine_pref": str(payload.get("bot_engine_pref", "native")),
-                "bot_elo": int(payload.get("bot_elo", 1500)),
-                # Old preference files predate this field too; "none" means
-                # untimed, matching the default when no preference exists.
-                "default_time_control": str(payload.get("default_time_control", "none")),
-                # Old preference files predate this field too; default to
-                # sound on, matching the app's behaviour before this
-                # toggle existed.
-                "sound_enabled": bool(payload.get("sound_enabled", True)),
-            }
+            prefs = _parse_preferences(payload)
             logger.info("Preferences loaded <- %s | %s", path, prefs)
             return prefs
-        except (OSError, json.JSONDecodeError, AttributeError, ValueError, TypeError):
-            # ValueError/TypeError cover a corrupt scalar such as
-            # ``"bot_elo": "not_a_number"`` (int() raises ValueError) or a
-            # payload that isn't a JSON object (bool() on a list etc.).
+        except (OSError, ValueError):
+            # ValueError covers undecodable JSON and non-UTF-8 bytes.
             logger.exception("Failed to load preferences from %s", path)
             return {}
 

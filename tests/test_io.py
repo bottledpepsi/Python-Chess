@@ -524,3 +524,55 @@ def test_legacy_save_with_an_unknown_colour_is_corrupt(isolated_save_dir):
     path.write_text("mode=bot,level=5,color=purple\ne2e4\n", encoding="utf-8")
     with pytest.raises(save_io.CorruptSaveError):
         save_io.read_save("bot")
+
+
+# ── Preference validation at load time ───────────────────────────────────────
+
+def _write_raw_prefs(text):
+    (save_io.get_save_dir() / save_io.PREF_FILENAME).write_text(text, encoding="utf-8")
+
+
+@pytest.mark.parametrize("document", ["[]", "null", '"x"', "7"])
+def test_non_object_preferences_yield_no_preferences(isolated_save_dir, document):
+    _write_raw_prefs(document)
+    assert save_io.read_preferences() == {}
+
+
+def test_binary_preferences_yield_no_preferences(isolated_save_dir):
+    (save_io.get_save_dir() / save_io.PREF_FILENAME).write_bytes(b"\xff\xfe\x80")
+    assert save_io.read_preferences() == {}
+
+
+def test_one_bad_preference_does_not_discard_the_others(isolated_save_dir):
+    _write_raw_prefs(json.dumps({
+        "board_theme": "blue", "arrow_theme": "red", "bot_elo": "not_a_number",
+        "sound_enabled": False, "default_time_control": "5+0",
+    }))
+    prefs = save_io.read_preferences()
+    assert prefs["bot_elo"] == 1500
+    assert prefs["board_theme"] == "blue"
+    assert prefs["sound_enabled"] is False
+    assert prefs["default_time_control"] == "5+0"
+
+
+def test_string_false_is_not_treated_as_true(isolated_save_dir):
+    _write_raw_prefs(json.dumps({"sound_enabled": "false", "fullscreen": "no", "reduced_motion": 1}))
+    prefs = save_io.read_preferences()
+    assert prefs["sound_enabled"] is True      # default, not bool("false")
+    assert prefs["fullscreen"] is False
+    assert prefs["reduced_motion"] is False
+
+
+@pytest.mark.parametrize("key,value,expected", [
+    ("bot_engine_pref", "gnuchess", "native"),
+    ("bot_engine_pref", 3, "native"),
+    ("bot_engine_pref", "stockfish", "stockfish"),
+    ("board_theme", 5, ""),
+    ("stockfish_path", ["x"], ""),
+    ("default_time_control", None, "none"),
+    ("bot_elo", True, 1500),
+    ("bot_elo", 2000, 2000),
+])
+def test_each_preference_field_is_type_checked(isolated_save_dir, key, value, expected):
+    _write_raw_prefs(json.dumps({key: value}))
+    assert save_io.read_preferences()[key] == expected
