@@ -977,3 +977,19 @@ def test_frame_clears_stale_drag_state_when_mouse_released(app, monkeypatch):
 
     assert app.drag_pending is False
     assert app.drag_active is False
+
+
+def test_continue_with_an_unknown_player_colour_shows_the_error_not_a_game(app):
+    """Finding B10: a save with colour 'purple' used to load a game whose
+    board was not oriented for either side and whose resignation result read
+    'White Wins!'. It must be reported as an unreadable save instead."""
+    import json
+
+    from chess_game import io as save_io
+
+    path = save_io.get_save_dir() / save_io.SAVE_FILENAMES["bot"]
+    path.write_text(json.dumps({
+        "version": 2, "mode": "bot", "moves": ["e2e4"], "color": "purple", "level": 5,
+    }), encoding="utf-8")
+    assert app.safe_read_save("bot") is None
+    assert app.pending_corrupt_error is not None

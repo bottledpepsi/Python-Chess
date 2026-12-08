@@ -375,11 +375,15 @@ def _check_optional_str(value: Any, name: str) -> str | None:
     return value
 
 
+def _check_side(value: Any, name: str) -> str:
+    """Return *value* if it names a side, else raise CorruptSaveError."""
+    if not isinstance(value, str) or value not in SIDES:
+        raise CorruptSaveError(f"Save field {name!r} must be one of {SIDES}, got {value!r}")
+    return value
+
+
 def _check_active_side(value: Any) -> str | None:
-    side = _check_optional_str(value, "active_side")
-    if side is not None and side not in SIDES:
-        raise CorruptSaveError(f"Save field 'active_side' must be one of {SIDES}, got {side!r}")
-    return side
+    return None if value is None else _check_side(value, "active_side")
 
 
 def _parse_save_payload(mode: str, payload: Any) -> SaveData:
@@ -411,7 +415,8 @@ def _parse_save_payload(mode: str, payload: Any) -> SaveData:
 
     if mode == "bot":
         level = _check_int(payload.get("level", 5), "level", MIN_BOT_LEVEL, MAX_BOT_LEVEL)
-        return SaveData(mode=mode, moves=moves, color=payload.get("color", "white"), level=level)
+        color = _check_side(payload.get("color", "white"), "color")
+        return SaveData(mode=mode, moves=moves, color=color, level=level)
 
     # version 1 predates time controls entirely, so payload.get() naturally
     # yields None for all four fields -> untimed PvP, exactly like a v2 save
@@ -453,7 +458,8 @@ def _read_legacy_save(path: Path) -> SaveData:
         except ValueError as exc:
             raise CorruptSaveError(f"Invalid bot level: {raw_level!r}") from exc
         level = _check_int(level, "level", MIN_BOT_LEVEL, MAX_BOT_LEVEL)
-        return SaveData(mode="bot", moves=moves, color=meta.get("color", "white"), level=level)
+        color = _check_side(meta.get("color", "white"), "color")
+        return SaveData(mode="bot", moves=moves, color=color, level=level)
     return SaveData(mode="pvp", moves=moves)
 
 

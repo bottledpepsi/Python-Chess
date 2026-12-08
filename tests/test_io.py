@@ -493,3 +493,34 @@ def test_legacy_save_that_is_not_utf8_is_corrupt(isolated_save_dir):
     path.write_bytes(b"\xff\xfe\x80")
     with pytest.raises(save_io.CorruptSaveError):
         save_io.read_save("pvp")
+
+
+# ── Player colour validation (finding B10) ───────────────────────────────────
+
+@pytest.mark.parametrize("color", ["purple", "White", "", None, 1, True, ["white"]])
+def test_unknown_player_colour_is_corrupt(isolated_save_dir, color):
+    _write_raw_save("bot", _bot_payload(color=color))
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("bot")
+
+
+@pytest.mark.parametrize("color", ["white", "black"])
+def test_known_player_colours_load(isolated_save_dir, color):
+    _write_raw_save("bot", _bot_payload(color=color))
+    data = save_io.read_save("bot")
+    assert data is not None and data.color == color
+
+
+def test_missing_colour_defaults_to_white(isolated_save_dir):
+    payload = json.loads(_bot_payload())
+    del payload["color"]
+    _write_raw_save("bot", json.dumps(payload))
+    data = save_io.read_save("bot")
+    assert data is not None and data.color == "white"
+
+
+def test_legacy_save_with_an_unknown_colour_is_corrupt(isolated_save_dir):
+    path = save_io.get_save_dir() / save_io._LEGACY_SAVE_FILENAMES["bot"]
+    path.write_text("mode=bot,level=5,color=purple\ne2e4\n", encoding="utf-8")
+    with pytest.raises(save_io.CorruptSaveError):
+        save_io.read_save("bot")
