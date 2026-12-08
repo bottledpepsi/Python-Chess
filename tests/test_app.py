@@ -1134,3 +1134,57 @@ def test_resign_still_works_in_a_live_game(app):
     app._render(16)
     app.input._activate_ingame_action("resign")
     assert app.game.confirm_dialog is not None
+
+
+# ── One preferences writer (finding B5) ──────────────────────────────────────
+
+def _confirm_time_control(app, choice):
+    app.tc_choice = choice
+    app.game.state = GameState.TIME_CONTROL_PICK
+    app.input._confirm_time_control()
+
+
+def test_default_time_control_survives_window_state_writes(app):
+    from chess_game import io as save_io
+
+    _confirm_time_control(app, "5+0")
+    assert save_io.read_preferences()["default_time_control"] == "5+0"
+    app._persist_window_prefs()
+    assert save_io.read_preferences()["default_time_control"] == "5+0"
+
+
+def test_default_time_control_survives_a_preferences_change(app):
+    from chess_game import io as save_io
+
+    _confirm_time_control(app, "3+2")
+    app.game.sound_enabled = not app.game.sound_enabled
+    app.persist_preferences()
+    prefs = save_io.read_preferences()
+    assert prefs["default_time_control"] == "3+2"
+    assert prefs["sound_enabled"] is app.game.sound_enabled
+
+
+def test_unconfirmed_picker_choice_is_not_persisted(app):
+    from chess_game import io as save_io
+
+    _confirm_time_control(app, "5+0")
+    app.tc_choice = "10+0"          # picked but never confirmed
+    app.persist_preferences()
+    assert save_io.read_preferences()["default_time_control"] == "5+0"
+
+
+def test_every_preference_survives_the_shared_writer(app):
+    from chess_game import io as save_io
+
+    g = app.game
+    g.board_theme, g.arrow_theme = "blue", "red"
+    g.reduced_motion, g.sound_enabled = True, False
+    g.stockfish_path, g.bot_engine_pref, g.bot_elo = "/opt/sf", "stockfish", 2100
+    app._fullscreen = True
+    _confirm_time_control(app, "5+0")
+    app.persist_preferences()
+    assert save_io.read_preferences() == {
+        "board_theme": "blue", "arrow_theme": "red", "reduced_motion": True,
+        "fullscreen": True, "stockfish_path": "/opt/sf", "bot_engine_pref": "stockfish",
+        "bot_elo": 2100, "default_time_control": "5+0", "sound_enabled": False,
+    }

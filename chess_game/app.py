@@ -157,6 +157,9 @@ class App:
         if default_time_control not in render_menus.TIME_CONTROL_CHOICES:
             default_time_control = 'none'
         self.tc_choice = default_time_control
+        # The value last confirmed on that screen; this, not the live picker
+        # selection, is what gets persisted as the default.
+        self.default_time_control = default_time_control
         self.tc_back: pygame.Rect | None = None
         self.tc_confirm_rect: pygame.Rect | None = None
         self.tc_choice_rects: dict = {}
@@ -628,11 +631,21 @@ class App:
 
     def _persist_window_prefs(self) -> None:
         """Save the fullscreen state to preferences."""
+        self.persist_preferences()
+
+    def persist_preferences(self) -> None:
+        """Write every preference from its single source of truth.
+
+        All preference writers go through here. The file is rewritten whole
+        on every save, so a writer that forgot one field (as two of them once
+        did with the default time control) silently reset it to its default.
+        """
         g = self.game
-        save_io.write_preferences(g.board_theme, g.arrow_theme, g.reduced_motion,
-                                  self._fullscreen, g.stockfish_path,
-                                  g.bot_engine_pref, g.bot_elo,
-                                  sound_enabled=g.sound_enabled)
+        save_io.write_preferences(
+            g.board_theme, g.arrow_theme, g.reduced_motion, self._fullscreen,
+            g.stockfish_path, g.bot_engine_pref, g.bot_elo,
+            default_time_control=self.default_time_control, sound_enabled=g.sound_enabled,
+        )
 
     def _shutdown_workers(self) -> None:
         """Full best-effort shutdown of every background worker, UCI

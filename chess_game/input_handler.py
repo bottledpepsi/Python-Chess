@@ -655,10 +655,8 @@ class InputHandler:
         g.state = GameState.PVP
         app.start_game()
         g.maybe_create_clock(app.tc_choice)
-        save_io.write_preferences(g.board_theme, g.arrow_theme, g.reduced_motion,
-                                  app._fullscreen, g.stockfish_path,
-                                  g.bot_engine_pref, g.bot_elo,
-                                  app.tc_choice, sound_enabled=g.sound_enabled)
+        app.default_time_control = app.tc_choice
+        app.persist_preferences()
 
     def _handle_color_pick_event(self, event, mx, my) -> None:
         app = self.app
@@ -982,10 +980,7 @@ class InputHandler:
                 g.stockfish_bot_worker.preload()
             changed = True
         if changed:
-            save_io.write_preferences(g.board_theme, g.arrow_theme, g.reduced_motion,
-                                      app._fullscreen, g.stockfish_path,
-                                      g.bot_engine_pref, g.bot_elo,
-                                      sound_enabled=g.sound_enabled)
+            app.persist_preferences()
 
     def _complete_promotion(self, piece_type) -> None:
         """Complete a pending promotion with the given piece type, whether
