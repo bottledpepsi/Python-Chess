@@ -640,7 +640,8 @@ _ARROW_THEME_CHOICES = ['blue', 'yellow', 'green', 'white', 'black']
 
 def draw_preferences(screen, current_board_theme, current_arrow_theme, reduced_motion,
                      stockfish_path, fonts, download_status=None, download_progress=None,
-                     download_error=None, bot_engine_pref="native", sound_enabled=True):
+                     download_error=None, bot_engine_pref="native", sound_enabled=True,
+                     download_verified=True):
     """Returns (back_rect, board_rects, arrow_rects, motion_rect, download_rect,
     engine_rects, sound_rect).
 
@@ -654,6 +655,8 @@ def draw_preferences(screen, current_board_theme, current_arrow_theme, reduced_m
     download_progress is a 0.0-1.0 fraction while downloading (None for
     an indeterminate state, e.g. during extraction). download_error is
     the message shown next to the button when status is 'error'.
+    download_verified is False when a finished download was accepted
+    without a SHA-256 check, which the 'done' line then says.
 
     bot_engine_pref is "native" or "stockfish" — which engine "Vs Bot"
     will use; engine_rects is {"native": Rect, "stockfish": Rect} for the
@@ -899,7 +902,11 @@ def draw_preferences(screen, current_board_theme, current_arrow_theme, reduced_m
         err_s = fonts.btn_sub.render(err_text, True, (210, 130, 130))
         screen.blit(err_s, (download_rect.right + 14, download_rect.centery - err_s.get_height() // 2))
     elif status == 'done':
-        done_s = fonts.btn_sub.render('Path updated automatically.', True, MENU_TEXT_SUB)
+        if download_verified:
+            done_text, done_color = 'Path updated automatically.', MENU_TEXT_SUB
+        else:
+            done_text, done_color = 'Path updated. Checksum not verified.', (214, 170, 90)
+        done_s = fonts.btn_sub.render(done_text, True, done_color)
         screen.blit(done_s, (download_rect.right + 14, download_rect.centery - done_s.get_height() // 2))
 
     return pygame.Rect(0, 0, 80, 36), board_rects, arrow_rects, motion_rect, download_rect, engine_rects, sound_rect

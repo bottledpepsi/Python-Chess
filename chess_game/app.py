@@ -209,6 +209,7 @@ class App:
         self.stockfish_downloader = StockfishDownloader()
         self.stockfish_download_status = 'idle'
         self.stockfish_download_error: str | None = None
+        self.stockfish_download_verified = True
 
         self.menu_btn_ingame_rect: pygame.Rect | None = None
         self.gameover_btn_rects: dict | None = None
@@ -329,6 +330,7 @@ class App:
 
         self.stockfish_download_status = 'done'
         self.stockfish_download_error = None
+        self.stockfish_download_verified = self.stockfish_downloader.verified
         assert path is not None
         g.stockfish_path = path
         # The old engine (if any) may be pointed at a different, possibly
@@ -1206,6 +1208,7 @@ class App:
                 download_status=self.stockfish_download_status,
                 download_progress=self.stockfish_downloader.progress(),
                 download_error=self.stockfish_download_error,
+                download_verified=self.stockfish_download_verified,
                 bot_engine_pref=g.bot_engine_pref,
                 sound_enabled=g.sound_enabled,
             )

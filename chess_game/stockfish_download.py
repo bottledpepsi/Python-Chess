@@ -25,6 +25,7 @@ import shutil
 import stat
 import tarfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -166,26 +167,41 @@ def _sha256_of_file(path: Path) -> str:
     return hasher.hexdigest()
 
 
-def _verify_digest(archive_path: Path, asset_name: str) -> None:
-    """Verify archive_path against the digest GitHub reports for
-    asset_name, raising DigestMismatchError on a mismatch.
+# Pauses between attempts to look up GitHub's digest for the archive. A brief
+# API outage or rate limit usually clears within a few seconds, so a couple of
+# retries turn most "could not verify" cases into real verifications.
+_DIGEST_RETRY_DELAYS_S = (1.0, 3.0)
+_sleep = time.sleep
 
-    If GitHub's digest can't be determined (see _fetch_expected_digest),
-    this logs a warning and returns without raising rather than blocking
-    every download whenever the API is briefly unreachable - the pinned
-    release tag, HTTPS transport, and archive path-traversal checks
-    elsewhere in this module still apply either way. A real mismatch
-    (the one case that actually indicates a tampered or corrupted
-    asset) always raises.
+
+def _verify_digest(archive_path: Path, asset_name: str) -> bool:
+    """Verify archive_path against the digest GitHub reports for
+    asset_name. Returns True when the archive was verified, raising
+    DigestMismatchError on a mismatch.
+
+    The digest lookup is retried (see _DIGEST_RETRY_DELAYS_S). If GitHub's
+    digest still can't be determined, this logs a warning and returns False
+    rather than blocking every download during an API outage - the pinned
+    release tag, HTTPS transport, and archive path-traversal checks elsewhere
+    in this module still apply either way. The caller must pass that False on
+    to the player: an unverified archive is accepted, but never silently. A
+    real mismatch (the one case that actually indicates a tampered or
+    corrupted asset) always raises.
     """
     logger = get_logger()
     expected = _fetch_expected_digest(asset_name)
+    for delay in _DIGEST_RETRY_DELAYS_S:
+        if expected is not None:
+            break
+        logger.info("Digest for %s unavailable; retrying in %.0fs", asset_name, delay)
+        _sleep(delay)
+        expected = _fetch_expected_digest(asset_name)
     if expected is None:
         logger.warning(
             "Skipping SHA-256 verification for %s (digest unavailable from "
             "GitHub); proceeding on pinned-tag + HTTPS trust alone", asset_name,
         )
-        return
+        return False
 
     actual = _sha256_of_file(archive_path)
     if actual != expected:
@@ -194,6 +210,7 @@ def _verify_digest(archive_path: Path, asset_name: str) -> None:
             "(downloaded archive does not match GitHub's published digest)"
         )
     logger.info("Verified %s against GitHub-published SHA-256 digest", asset_name)
+    return True
 
 
 def _is_within_directory(dest_dir: Path, member_path: Path) -> bool:
@@ -297,11 +314,19 @@ class StockfishDownloader:
         self._result_path: str | None = None
         self._error: str | None = None
         self._done = False
+        self._verified = True
 
     @property
     def busy(self) -> bool:
         with self._lock:
             return self._busy
+
+    @property
+    def verified(self) -> bool:
+        """False if the last finished download was accepted without a
+        SHA-256 check because GitHub's digest could not be fetched."""
+        with self._lock:
+            return self._verified
 
     def progress(self) -> float | None:
         """0.0-1.0 if the download reports a Content-Length, else None
@@ -363,7 +388,7 @@ class StockfishDownloader:
             logger.info("Downloading Stockfish from %s", url)
             self._download(url, archive_path)
 
-            _verify_digest(archive_path, asset_name)
+            verified = _verify_digest(archive_path, asset_name)
 
             extract_dir = install_dir / "stockfish"
             if extract_dir.exists():
@@ -396,6 +421,7 @@ class StockfishDownloader:
             logger.info("Stockfish installed at %s", binary_path)
             with self._lock:
                 self._result_path = str(binary_path)
+                self._verified = verified
                 self._error = None
                 self._done = True
                 self._busy = False

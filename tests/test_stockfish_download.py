@@ -771,6 +771,17 @@ def test_verify_digest_raises_on_mismatch(monkeypatch, tmp_path):
         _verify_digest(archive, "stockfish-ubuntu-x86-64.tar")
 
 
+@pytest.fixture(autouse=True)
+def _no_digest_retry_sleep(monkeypatch):
+    """The digest lookup retries with real pauses in production; tests must
+    not wait for them. The recorded delays let tests assert on the schedule."""
+    import chess_game.stockfish_download as sd
+
+    delays: list[float] = []
+    monkeypatch.setattr(sd, "_sleep", delays.append)
+    return delays
+
+
 def test_verify_digest_does_not_raise_when_digest_unavailable(monkeypatch, tmp_path):
     """When GitHub's digest can't be determined, verification degrades
     gracefully (falls back to the pinned-tag + HTTPS + path-traversal
@@ -915,3 +926,67 @@ def test_unexpected_exception_removes_a_partial_archive(monkeypatch, tmp_path):
     downloader.join(timeout=5.0)
     assert not (install / "x.tar").exists()
     assert downloader.busy is False
+
+
+# ── Digest retry and the "not verified" signal (finding B14) ─────────────────
+
+def test_verify_digest_returns_false_when_digest_stays_unavailable(
+        monkeypatch, tmp_path, _no_digest_retry_sleep):
+    import chess_game.stockfish_download as sd
+
+    archive = tmp_path / "a.tar"
+    archive.write_bytes(b"x")
+    calls = []
+    monkeypatch.setattr(sd, "_fetch_expected_digest", lambda name: calls.append(name) or None)
+    assert sd._verify_digest(archive, "a.tar") is False
+    assert len(calls) == 1 + len(sd._DIGEST_RETRY_DELAYS_S)
+    assert _no_digest_retry_sleep == list(sd._DIGEST_RETRY_DELAYS_S)
+
+
+def test_verify_digest_recovers_when_a_retry_succeeds(monkeypatch, tmp_path):
+    import chess_game.stockfish_download as sd
+
+    archive = tmp_path / "a.tar"
+    archive.write_bytes(b"content")
+    good = hashlib.sha256(b"content").hexdigest()
+    answers = iter([None, good])
+    monkeypatch.setattr(sd, "_fetch_expected_digest", lambda name: next(answers))
+    assert sd._verify_digest(archive, "a.tar") is True
+
+
+def test_verify_digest_does_not_retry_when_the_first_lookup_works(
+        monkeypatch, tmp_path, _no_digest_retry_sleep):
+    import chess_game.stockfish_download as sd
+
+    archive = tmp_path / "a.tar"
+    archive.write_bytes(b"content")
+    monkeypatch.setattr(sd, "_fetch_expected_digest",
+                        lambda name: hashlib.sha256(b"content").hexdigest())
+    assert sd._verify_digest(archive, "a.tar") is True
+    assert _no_digest_retry_sleep == []
+
+
+def test_mismatch_after_a_retry_still_raises(monkeypatch, tmp_path):
+    import chess_game.stockfish_download as sd
+
+    archive = tmp_path / "a.tar"
+    archive.write_bytes(b"content")
+    answers = iter([None, "0" * 64])
+    monkeypatch.setattr(sd, "_fetch_expected_digest", lambda name: next(answers))
+    with pytest.raises(DigestMismatchError):
+        sd._verify_digest(archive, "a.tar")
+
+
+def test_downloader_reports_an_unverified_download(monkeypatch, tmp_path):
+    tar_bytes = _make_tar_bytes({"stockfish-ubuntu-x86-64": b"FAKE_BINARY" * 1000})
+    _patch_urlopen_by_host(
+        monkeypatch, api_exc=urllib.error.URLError("rate limited"), archive_data=tar_bytes,
+    )
+    monkeypatch.setattr("chess_game.stockfish_download.platform.system", lambda: "Linux")
+    monkeypatch.setattr("chess_game.stockfish_download.platform.machine", lambda: "x86_64")
+    downloader = StockfishDownloader()
+    downloader.start(tmp_path)
+    downloader.join(timeout=5.0)
+    path, error = downloader.take_result()
+    assert path is not None and error is None
+    assert downloader.verified is False

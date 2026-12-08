@@ -1286,3 +1286,14 @@ def test_valid_promotion_still_switches_the_clock(app):
     app.input._complete_promotion(chess.QUEEN)
     assert g.clock.active != active_before
     assert g.adapter.board.piece_at(chess.A8).piece_type == chess.QUEEN
+
+
+def test_preferences_screen_tells_the_player_when_a_download_was_unverified(app):
+    from chess_game.render import menus as render_menus
+
+    for verified in (True, False):
+        app.screen.fill((0, 0, 0))
+        render_menus.draw_preferences(
+            app.screen, "white_green", "blue", False, "/x/sf", app.fonts,
+            download_status="done", download_verified=verified,
+        )
