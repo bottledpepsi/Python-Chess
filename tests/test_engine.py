@@ -476,3 +476,40 @@ def test_quiesce_depth_cap_bounds_the_number_of_nodes(monkeypatch):
 
 def test_quiesce_depth_cap_default_is_positive():
     assert bot_mod._QUIESCE_MAX_DEPTH >= 4
+
+
+# ── Terminal-position checks ─────────────────────────────────────────────────
+
+def test_terminal_score_reports_mate_draw_and_ongoing():
+    mated = chess.Board("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1")
+    assert mated.is_checkmate()
+    assert bot_mod._terminal_score(mated, chess.WHITE) == bot_mod.INF
+    assert bot_mod._terminal_score(mated, chess.BLACK) == -bot_mod.INF
+    stalemate = chess.Board("7k/5Q2/8/6K1/8/8/8/8 b - - 0 1")
+    assert stalemate.is_stalemate()
+    assert bot_mod._terminal_score(stalemate, chess.WHITE) == 0
+    assert bot_mod._terminal_score(chess.Board(), chess.WHITE) is None
+
+
+def test_quiesce_scores_checkmate_for_the_side_to_move():
+    mated = chess.Board("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1")
+    assert bot_mod._quiesce(mated, -bot_mod.INF, bot_mod.INF, False, chess.WHITE) == bot_mod.INF
+    assert bot_mod._quiesce(mated, -bot_mod.INF, bot_mod.INF, True, chess.BLACK) == -bot_mod.INF
+
+
+def test_quiesce_skips_the_outcome_test_when_not_in_check(monkeypatch):
+    calls = []
+    real = chess.Board.outcome
+
+    def counting(self, *args, **kwargs):
+        calls.append(1)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(chess.Board, "outcome", counting)
+    quiet = chess.Board("4k3/8/8/3p4/8/8/8/3RK3 w - - 0 1")
+    bot_mod._quiesce(quiet, -bot_mod.INF, bot_mod.INF, True, chess.WHITE)
+    assert calls == []
+    in_check = chess.Board("4k3/8/8/8/8/8/4q3/4K3 w - - 0 1")
+    assert in_check.is_check()
+    bot_mod._quiesce(in_check, -bot_mod.INF, bot_mod.INF, True, chess.WHITE)
+    assert calls, "a position in check must still be tested for mate"

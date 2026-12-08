@@ -180,6 +180,19 @@ def _order_moves(board, moves, killers, tt_move, history):
     return tt_list + [m for m, _ in captures] + killer_list + [m for m, _ in quiet]
 
 
+# ── Terminal positions ────────────────────────────────────────────────────────
+
+def _terminal_score(board, bot_color):
+    """Score of a finished game from *bot_color*'s side (0 for a draw, ±INF
+    for a decisive result), or None if the game is still going."""
+    outcome = board.outcome()
+    if outcome is None:
+        return None
+    if outcome.winner is None:
+        return 0
+    return INF if outcome.winner == bot_color else -INF
+
+
 # ── Quiescence search ─────────────────────────────────────────────────────────
 
 def _ordered_captures(board):
@@ -224,11 +237,15 @@ def _quiesce(board, alpha, beta, maximising, bot_color, abort=None, qdepth=0):
     if abort is not None and abort.is_set():
         raise SearchAborted()
 
-    if board.is_game_over():
-        outcome = board.outcome()
-        if outcome is None or outcome.winner is None:
-            return 0
-        return INF if outcome.winner == bot_color else -INF
+    # board.outcome() costs several microseconds and a quiescence node is
+    # nearly always quiet. Checkmate is only possible while the side to move
+    # is in check, so the full test runs only then. (Quiet draws -- stalemate,
+    # insufficient material -- are caught by the main search's terminal check
+    # one ply earlier and are not worth a test at every capture node.)
+    if board.is_check():
+        terminal = _terminal_score(board, bot_color)
+        if terminal is not None:
+            return terminal
 
     stand_pat = _evaluate(board, bot_color)
     if qdepth >= _QUIESCE_MAX_DEPTH:
@@ -295,11 +312,9 @@ def _alphabeta(board, depth, alpha, beta, maximising, bot_color,
                 return e_score, e_move
 
     # ── Terminal checks ────────────────────────────────────────────────────────
-    if board.is_game_over():
-        outcome = board.outcome()
-        if outcome is None or outcome.winner is None:
-            return 0, None
-        return (INF if outcome.winner == bot_color else -INF), None
+    terminal = _terminal_score(board, bot_color)
+    if terminal is not None:
+        return terminal, None
 
     if depth == 0:
         return _quiesce(board, alpha, beta, maximising, bot_color, abort), None
