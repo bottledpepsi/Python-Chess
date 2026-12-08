@@ -182,6 +182,16 @@ def _order_moves(board, moves, killers, tt_move, history):
 
 # ── Quiescence search ─────────────────────────────────────────────────────────
 
+def _ordered_captures(board):
+    """Legal captures, best first (most valuable victim, least valuable
+    attacker). Trying the strongest capture first lets the alpha-beta
+    cut-off discard the remaining captures after the first good reply."""
+    captures = list(board.generate_legal_captures())
+    if len(captures) > 1:
+        captures.sort(key=lambda move: _mvv_lva_score(board, move), reverse=True)
+    return captures
+
+
 def _quiesce(board, alpha, beta, maximising, bot_color, abort=None):
     """
     Capture-only search past depth 0 to avoid the horizon effect.
@@ -202,7 +212,7 @@ def _quiesce(board, alpha, beta, maximising, bot_color, abort=None):
         if stand_pat >= beta:
             return beta
         alpha = max(alpha, stand_pat)
-        for move in board.generate_legal_captures():
+        for move in _ordered_captures(board):
             board.push(move)
             score = _quiesce(board, alpha, beta, False, bot_color, abort)
             board.pop()
@@ -214,7 +224,7 @@ def _quiesce(board, alpha, beta, maximising, bot_color, abort=None):
         if stand_pat <= alpha:
             return alpha
         beta = min(beta, stand_pat)
-        for move in board.generate_legal_captures():
+        for move in _ordered_captures(board):
             board.push(move)
             score = _quiesce(board, alpha, beta, True, bot_color, abort)
             board.pop()

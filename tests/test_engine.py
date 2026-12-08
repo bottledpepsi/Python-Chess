@@ -380,3 +380,16 @@ def test_get_move_min_think_time_s_respects_abort_event():
     assert elapsed < 4.5, (
         f"expected the abort event to cut the pacing wait short, took {elapsed:.2f}s"
     )
+
+
+# ── Quiescence capture ordering ──────────────────────────────────────────────
+
+def test_ordered_captures_puts_the_most_valuable_victim_first():
+    # White pawn on d4 can take the queen on e5 or the pawn on c5; the rook
+    # on a5 can also take the pawn. PxQ must come first, RxP last.
+    board = chess.Board("4k3/8/8/R1pqp3/3P4/8/8/4K3 w - - 0 1")
+    ordered = [m.uci() for m in bot_mod._ordered_captures(board)]
+    assert ordered[0] == "d4e5"
+    assert ordered.index("d4c5") < ordered.index("a5c5")
+    assert set(ordered) == {m.uci() for m in board.generate_legal_captures()}
+
