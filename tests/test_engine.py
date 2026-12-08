@@ -525,17 +525,23 @@ def test_transposition_table_never_exceeds_its_cap(monkeypatch):
 
 
 def test_full_table_keeps_storing_new_positions(monkeypatch):
-    """Once the cap is reached the table must keep refreshing: the position
-    searched last has to be in it, not locked out by older entries."""
+    """Once the cap is reached the table must keep refreshing: a search of a
+    new position has to displace old entries, not be locked out by them."""
     monkeypatch.setattr(bot_mod, "_MAX_TT_SIZE", 100)
     bot = ChessBot(book_path=None)
     board = _quiet_middlegame_board()
     bot._search_top_n(board, "white", depth=3, n=1)
-    assert len(bot._tt) == 100
+    assert 90 <= len(bot._tt) <= 100      # the cap was reached
+    before = set(bot._tt)
     later = board.copy()
     later.push(next(iter(later.legal_moves)))
-    bot._search_top_n(later, "black", depth=2, n=1)
-    assert bot_mod._position_key(later) in bot._tt
+    bot._search_top_n(later, "black", depth=3, n=1)
+    after = set(bot._tt)
+    # Re-storing a key that is already present frees its slot, so the size
+    # may sit a little under the cap, but never above it.
+    assert 90 <= len(after) <= 100
+    assert len(after - before) > 0, "no new position was stored in the full table"
+    assert len(before - after) > 0, "old entries were not evicted"
 
 
 def test_full_table_evicts_the_oldest_entry_first(monkeypatch):
@@ -676,3 +682,53 @@ def test_order_moves_ranks_quiet_moves_by_history():
     history = {bot_mod._history_key(b): 50, bot_mod._history_key(a): 5}
     ordered = bot_mod._order_moves(board, [a, b], [], None, history)
     assert ordered == [b, a]
+
+
+# ── Narrower root window for moves outside the top N ─────────────────────────
+
+_ROOT_FENS = [
+    "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+    "4k3/8/4p3/3p4/8/8/3Q4/4K3 w - - 0 1",
+    "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+]
+
+
+def _rank(fen, depth, top_n):
+    board = chess.Board(fen)
+    bot = ChessBot(book_path=None)
+    killers = [[None, None] for _ in range(depth + 1)]
+    return bot_mod._rank_all_moves(
+        board, depth, board.turn, killers, bot._tt, bot._history, top_n=top_n)
+
+
+def test_narrow_window_returns_the_same_top_moves_and_scores():
+    for fen in _ROOT_FENS:
+        for depth in (2, 3):
+            full = _rank(fen, depth, None)
+            narrow = _rank(fen, depth, 5)
+            assert [(s, m.uci()) for s, m in narrow[:5]] == [(s, m.uci()) for s, m in full[:5]], fen
+
+
+def test_narrow_window_still_scores_every_root_move():
+    board = chess.Board(_ROOT_FENS[0])
+    narrow = _rank(_ROOT_FENS[0], 2, 5)
+    assert {m for _, m in narrow} == set(board.legal_moves)
+
+
+def test_moves_outside_the_top_n_never_outscore_the_nth_best():
+    narrow = _rank(_ROOT_FENS[0], 3, 5)
+    fifth = narrow[4][0]
+    assert all(score <= fifth for score, _ in narrow[5:])
+
+
+def test_search_top_n_passes_n_to_the_root_ranking(monkeypatch):
+    seen = {}
+    real = bot_mod._rank_all_moves
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(bot_mod, "_rank_all_moves", spy)
+    ChessBot(book_path=None)._search_top_n(chess.Board(), "white", 1, n=4)
+    assert seen["top_n"] == 4

@@ -1,5 +1,6 @@
 """ChessBot move selection with opening book, alpha-beta search, and difficulty-based blunders."""
 
+import heapq
 import os
 import random
 import time
@@ -542,8 +543,17 @@ def _alphabeta(board, depth, alpha, beta, maximising, bot_color,
 
 # ── Root ranking (no inter-sibling pruning) ───────────────────────────────────
 
-def _rank_all_moves(board, depth, bot_color, killers, tt, history, abort=None):
-    """Rank all root moves independently for top-N scoring."""
+def _rank_all_moves(board, depth, bot_color, killers, tt, history, abort=None,
+                    top_n=None):
+    """Rank all root moves independently for top-N scoring.
+
+    The first *top_n* moves are searched with the full window and so get
+    exact scores. Each later move is first probed with a one-point window
+    just above the current N-th best score: if it cannot beat that score it
+    is not in the top N, and the cheap probe's upper bound is all that is
+    recorded for it. Only a move that does beat it is searched again with
+    the full window. With ``top_n=None`` every move gets the full window.
+    """
     scored = []
     key = _position_key(board)
     tt_entry = tt.get(key)
@@ -558,10 +568,23 @@ def _rank_all_moves(board, depth, bot_color, killers, tt, history, abort=None):
         if abort is not None and abort.is_set():
             raise SearchAborted()
         board.push(move)
-        score, _ = _alphabeta(
-            board, depth - 1, -INF, INF,
-            False, bot_color, killers, tt, history, abort=abort
-        )
+        if top_n is not None and len(scored) >= top_n:
+            threshold = heapq.nlargest(top_n, (sc for sc, _ in scored))[-1]
+            # Opponent to move (minimising): a score <= threshold fails low.
+            score, _ = _alphabeta(
+                board, depth - 1, threshold, threshold + 1,
+                False, bot_color, killers, tt, history, abort=abort
+            )
+            if score > threshold:
+                score, _ = _alphabeta(
+                    board, depth - 1, -INF, INF,
+                    False, bot_color, killers, tt, history, abort=abort
+                )
+        else:
+            score, _ = _alphabeta(
+                board, depth - 1, -INF, INF,
+                False, bot_color, killers, tt, history, abort=abort
+            )
         board.pop()
         scored.append((score, move))
 
@@ -858,7 +881,8 @@ class ChessBot:
 
             # Final full-depth ranking (all root moves scored without inter-sibling pruning)
             ranked = _rank_all_moves(
-                board, depth, bot_color, killers, self._tt, self._history, abort=clock
+                board, depth, bot_color, killers, self._tt, self._history,
+                abort=clock, top_n=n,
             )
         except SearchAborted:
             # The search unwinds by exception, so the moves it had pushed are
