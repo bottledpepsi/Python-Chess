@@ -21,11 +21,11 @@ def test_restart_mid_think_never_applies_stale_move():
     worker = BotWorker(bot)
 
     board1 = chess.Board()
-    epoch1 = worker.start(board1, "white", level=10)
+    epoch1 = worker.start(board1, "white", level=10, min_think_time_s=1.0)
     time.sleep(0.05)
 
     board2 = chess.Board()
-    epoch2 = worker.start(board2, "white", level=1)
+    epoch2 = worker.start(board2, "white", level=1, min_think_time_s=1.0)
     worker.join(timeout=3.0)
 
     assert worker.take(epoch1) is None, "stale epoch result leaked"
@@ -38,7 +38,7 @@ def test_take_with_wrong_epoch_returns_none():
     bot = _slow_bot()
     worker = BotWorker(bot)
     board = chess.Board()
-    epoch = worker.start(board, "white", level=1)
+    epoch = worker.start(board, "white", level=1, min_think_time_s=1.0)
     worker.join(timeout=3.0)
     assert worker.take(epoch + 999) is None
 
@@ -47,7 +47,7 @@ def test_take_consumes_result_once():
     bot = _slow_bot()
     worker = BotWorker(bot)
     board = chess.Board()
-    epoch = worker.start(board, "white", level=1)
+    epoch = worker.start(board, "white", level=1, min_think_time_s=1.0)
     worker.join(timeout=3.0)
     first = worker.take(epoch)
     assert first is not None
@@ -92,24 +92,29 @@ def test_worker_thinking_flag_clears_after_completion():
     bot = _slow_bot()
     worker = BotWorker(bot)
     board = chess.Board()
-    worker.start(board, "white", level=1)
+    worker.start(board, "white", level=1, min_think_time_s=1.0)
     worker.join(timeout=3.0)
     assert worker.thinking is False
 
 
-def test_start_default_preserves_one_second_floor():
-    """BotWorker.start's min_think_time_s must default to 1.0 — BOT mode
-    always calls start() without this argument, so its existing
-    human-vs-bot pacing must be completely unaffected by this
-    parameter's addition."""
-    bot = _slow_bot()
-    worker = BotWorker(bot)
-    board = chess.Board()
+def test_start_requires_an_explicit_min_think_time():
+    """Pacing is the caller's decision: start() has no default for it."""
+    import pytest
+
+    worker = BotWorker(_slow_bot())
+    with pytest.raises(TypeError):
+        worker.start(chess.Board(), "white", level=1)
+
+
+def test_start_with_the_human_pacing_constant_keeps_the_one_second_floor():
+    from chess_game.bot_worker import BOT_MIN_THINK_TIME_S
+
+    assert BOT_MIN_THINK_TIME_S == 1.0
+    worker = BotWorker(_slow_bot())
     start = time.time()
-    worker.start(board, "white", level=1)
+    worker.start(chess.Board(), "white", level=1, min_think_time_s=BOT_MIN_THINK_TIME_S)
     worker.join(timeout=3.0)
-    elapsed = time.time() - start
-    assert elapsed >= 0.95, f"expected the ~1.0s floor by default, took {elapsed:.2f}s"
+    assert time.time() - start >= 0.95
 
 
 def test_start_min_think_time_s_zero_is_threaded_through_to_get_move():

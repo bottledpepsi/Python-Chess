@@ -8,7 +8,7 @@ import chess
 
 from chess_game.adapter import ChessAdapter
 from chess_game.anim import AnimationState, FlipState, ReviewState
-from chess_game.bot_worker import BotWorker
+from chess_game.bot_worker import BOT_MIN_THINK_TIME_S, BotWorker
 from chess_game.clock import Clock
 from chess_game.engine.bot import ChessBot
 from chess_game.state import GameState
@@ -271,7 +271,10 @@ class Game:
                 self.adapter.board, bot_color, self.bot_elo
             )
         else:
-            self.bot_epoch = self.bot_worker.start(self.adapter.board, bot_color, self.bot_level)
+            self.bot_epoch = self.bot_worker.start(
+                self.adapter.board, bot_color, self.bot_level,
+                min_think_time_s=BOT_MIN_THINK_TIME_S,
+            )
 
     def poll_bot_move(self) -> chess.Move | None:
         """Return the bot's move if one is ready under the current epoch."""

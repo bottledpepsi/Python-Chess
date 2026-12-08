@@ -447,18 +447,24 @@ def test_engine_match_native_move_has_no_artificial_minimum_delay(app):
     assert elapsed < 3.0, f"expected fast play with no artificial floor, took {elapsed:.2f}s"
 
 
-def test_bot_mode_still_has_the_artificial_minimum_delay(app):
-    """Regression guard: the fix for engine-match must not have removed
-    the pacing floor for ordinary human-vs-bot play, where it's still
-    wanted (see ChessBot.get_move's default min_think_time_s=1.0)."""
-    from chess_game.engine.bot import ChessBot
+def test_bot_mode_still_has_the_artificial_minimum_delay(app, monkeypatch):
+    """Regression guard: the fix for engine-match must not have removed the
+    pacing floor for ordinary human-vs-bot play. The floor is now requested
+    explicitly by the launch path (get_move itself has no default floor)."""
+    seen = {}
 
-    bot = ChessBot(max_depth=1, book_path=None)
-    board = chess.Board()
-    start = time.time()
-    bot.get_move(board, 'white', 1)
-    elapsed = time.time() - start
-    assert elapsed >= 0.95
+    def fake_start(board, color, level, min_think_time_s):
+        seen["pause"] = min_think_time_s
+        return 1
+
+    monkeypatch.setattr(app.game.bot_worker, "start", fake_start)
+    g = app.game
+    g.state = GameState.BOT
+    g.player_color = 'white'
+    app.start_game()
+    g.adapter.apply_move(chess.Move.from_uci('e2e4'))
+    app.launch_bot_move()
+    assert seen["pause"] >= 1.0
 
 
 # ── Engine note display ───────────────────────────────────────────────────────

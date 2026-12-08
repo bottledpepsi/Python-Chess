@@ -1369,3 +1369,21 @@ def test_preference_rects_survive_a_cached_frame(app, monkeypatch):
     back, board = app.pref_back_rect, dict(app.pref_board_rects)
     app._render(16)
     assert app.pref_back_rect == back and app.pref_board_rects == board
+
+
+def test_human_vs_bot_move_asks_for_the_one_second_pause(app, monkeypatch):
+    from chess_game.bot_worker import BOT_MIN_THINK_TIME_S
+
+    seen = {}
+
+    def fake_start(board, color, level, min_think_time_s):
+        seen["pause"] = min_think_time_s
+        return 1
+
+    monkeypatch.setattr(app.game.bot_worker, "start", fake_start)
+    app.game.state = GameState.BOT
+    app.game.player_color = "white"
+    app.start_game()
+    app.game.adapter.apply_move(chess.Move.from_uci("e2e4"))
+    app.launch_bot_move()
+    assert seen["pause"] == BOT_MIN_THINK_TIME_S == 1.0

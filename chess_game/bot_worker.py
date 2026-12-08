@@ -17,6 +17,9 @@ import chess
 from chess_game.engine.bot import ChessBot, SearchAborted
 from chess_game.log import get_logger
 
+# Pause before the bot answers a human, so replies do not appear instantly.
+BOT_MIN_THINK_TIME_S = 1.0
+
 
 class BotWorker:
     """Owns a single background search thread for one ChessBot instance."""
@@ -36,15 +39,13 @@ class BotWorker:
         return self._thinking
 
     def start(self, board: chess.Board, color: str, level: int,
-              min_think_time_s: float = 1.0) -> int:
+              min_think_time_s: float) -> int:
         """Cancel any in-flight search, then start a new one.
 
-        min_think_time_s is forwarded to ChessBot.get_move (default 1.0s,
-        unchanged from before this parameter existed — BOT mode always
-        calls start() with the default, so human-vs-bot pacing is
-        unaffected). Game.launch_engine_match_move passes 0.0 instead,
-        since there's no human on either side of an engine-vs-engine
-        match for that pacing to matter to.
+        min_think_time_s is forwarded to ChessBot.get_move and has no default:
+        pacing is the caller's decision. A human playing the bot wants a
+        visible pause (see BOT_MIN_THINK_TIME_S); an engine-vs-engine match
+        passes 0.0 because nobody is waiting on the move.
 
         Returns the epoch assigned to this search; pass it to take() later
         to retrieve the result only if it's still current.

@@ -732,7 +732,7 @@ class ChessBot:
         self._book_in_use = False
 
     def get_move(self, board, color, difficulty_level: int = 10, abort=None,
-                 min_think_time_s: float = 1.0, time_limit_s: float | None = None):
+                 min_think_time_s: float = 0.0, time_limit_s: float | None = None):
         """
         Return the selected move for *color* given the unified difficulty level.
         Guaranteed to take at least min_think_time_s seconds before returning

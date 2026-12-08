@@ -311,17 +311,22 @@ def test_search_result_is_deterministic_across_repeated_searches():
 
 # ── min_think_time_s (the artificial pacing floor) ───────────────────────────
 
-def test_get_move_default_enforces_one_second_floor():
-    """The default min_think_time_s=1.0 must be unchanged from before
-    this parameter existed — BOT mode (human vs bot) always calls
-    get_move() without overriding it, so its pacing must stay exactly
-    as it was."""
+def test_get_move_default_applies_no_artificial_floor():
+    """get_move is a pure search: pacing is requested explicitly by callers
+    that want it (BotWorker's human-vs-bot games pass 1.0 seconds)."""
     board = chess.Board()
     bot = ChessBot(max_depth=1, book_path=None)
     start = time.time()
     bot.get_move(board, 'white', 1)
-    elapsed = time.time() - start
-    assert elapsed >= 0.95, f"expected the ~1.0s floor to still apply, took {elapsed:.2f}s"
+    assert time.time() - start < 0.9
+
+
+def test_get_move_explicit_floor_is_still_honoured():
+    board = chess.Board()
+    bot = ChessBot(max_depth=1, book_path=None)
+    start = time.time()
+    bot.get_move(board, 'white', 1, min_think_time_s=1.0)
+    assert time.time() - start >= 0.95
 
 
 def test_get_move_min_think_time_s_zero_disables_the_floor():
