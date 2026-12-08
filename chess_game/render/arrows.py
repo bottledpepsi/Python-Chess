@@ -64,14 +64,33 @@ def _draw_polyline_arrow(surface, points, color, width=ARROW_WIDTH, head_size=AR
             pygame.draw.line(surface, color, segment_start, segment_end, width)
 
 
-def draw_board_arrow_overlay(screen, all_arrows, arrow_theme_name, board_flipped):
-    """Blit all annotation arrows onto `screen` at the board's position.
-    Pure: takes all_arrows explicitly rather than reading a module global."""
-    if not all_arrows:
-        return
+# One-entry cache of the last rendered overlay. Annotation arrows change only
+# when the player draws one, flips the board or changes the theme, yet the
+# overlay was rebuilt (a board-sized alpha surface plus every polyline) on
+# every frame in which any arrow existed.
+_overlay_cache: tuple[tuple, pygame.Surface] | None = None
+
+
+def _arrow_overlay(all_arrows, arrow_theme_name, board_flipped):
+    global _overlay_cache
+    key = (tuple(all_arrows), arrow_theme_name, bool(board_flipped))
+    if _overlay_cache is not None and _overlay_cache[0] == key:
+        return _overlay_cache[1]
     arrow_color = ARROW_THEMES[arrow_theme_name]
     arrow_surf = pygame.Surface((BOARD_PX, BOARD_PX), pygame.SRCALPHA)
     for start_sq, end_sq in all_arrows:
         points = arrow_path(start_sq, end_sq, board_flipped)
         _draw_polyline_arrow(arrow_surf, points, arrow_color)
-    screen.blit(arrow_surf, (BOARD_X, BOARD_Y))
+    _overlay_cache = (key, arrow_surf)
+    return arrow_surf
+
+
+def draw_board_arrow_overlay(screen, all_arrows, arrow_theme_name, board_flipped):
+    """Blit all annotation arrows onto `screen` at the board's position.
+    Pure: takes all_arrows explicitly rather than reading a module global.
+    The rendered overlay is reused while the arrows, theme and board
+    orientation are unchanged."""
+    if not all_arrows:
+        return
+    screen.blit(_arrow_overlay(all_arrows, arrow_theme_name, board_flipped),
+                (BOARD_X, BOARD_Y))
