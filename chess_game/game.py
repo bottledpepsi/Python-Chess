@@ -67,6 +67,10 @@ class Game:
     # original 1-10 alpha-beta engine). "stockfish" -> the external
     # Stockfish binary via stockfish_bot_worker, strength-limited by ELO.
     bot_engine_pref: str = "native"
+    # Set for the current game only when Stockfish turned out to be
+    # unavailable: bot moves then come from the built-in engine. It is kept
+    # apart from bot_engine_pref so the player's saved choice is untouched.
+    bot_engine_fallback: bool = False
     bot_elo: int = DEFAULT_ELO
 
     # ── Engine-vs-engine match (GameState.ENGINE_SETUP / ENGINE_MATCH) ──
@@ -189,8 +193,15 @@ class Game:
     piece_imgs: dict = field(default_factory=dict)
 
     @property
+    def uses_stockfish(self) -> bool:
+        """True when this game's bot moves come from Stockfish: the player
+        chose it and it has not been replaced by the built-in engine for
+        the rest of this game (see bot_engine_fallback)."""
+        return self.bot_engine_pref == "stockfish" and not self.bot_engine_fallback
+
+    @property
     def bot_thinking(self) -> bool:
-        if self.bot_engine_pref == "stockfish":
+        if self.uses_stockfish:
             return self.stockfish_bot_worker.thinking
         return self.bot_worker.thinking
 
@@ -212,6 +223,7 @@ class Game:
         self.stockfish_bot_worker.cancel()
         self.stockfish_bot_worker.join(timeout=2.0)
         self.bot.clear_tt()
+        self.bot_engine_fallback = False
 
         # Engine-vs-engine workers: same cancel/join/clear-TT discipline,
         # so restarting mid-match (or leaving ENGINE_MATCH for a fresh
@@ -254,7 +266,7 @@ class Game:
     def launch_bot_move(self) -> None:
         bot_color = "black" if self.player_color == "white" else "white"
         assert self.adapter is not None
-        if self.bot_engine_pref == "stockfish":
+        if self.uses_stockfish:
             self.bot_epoch = self.stockfish_bot_worker.start(
                 self.adapter.board, bot_color, self.bot_elo
             )
@@ -265,7 +277,7 @@ class Game:
         """Return the bot's move if one is ready under the current epoch."""
         if self.bot_epoch is None:
             return None
-        if self.bot_engine_pref == "stockfish":
+        if self.uses_stockfish:
             return self.stockfish_bot_worker.take(self.bot_epoch)
         return self.bot_worker.take(self.bot_epoch)
 

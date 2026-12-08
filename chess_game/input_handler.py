@@ -294,6 +294,10 @@ class InputHandler:
             self._handle_error_modal_event(event, mx, my)
             return
 
+        if app.pending_engine_notice is not None:
+            self._handle_engine_notice_event(event, mx, my)
+            return
+
         if app.pending_analysis_missing_modal:
             self._handle_analysis_missing_modal_event(event, mx, my)
             return
@@ -360,6 +364,9 @@ class InputHandler:
         if app.pending_corrupt_error is not None:
             app.pending_corrupt_error = None
             return True
+        if app.pending_engine_notice is not None:
+            app.pending_engine_notice = None
+            return True
         if app.pending_analysis_missing_modal:
             app.pending_analysis_missing_modal = False
             return True
@@ -413,6 +420,10 @@ class InputHandler:
     def _handle_error_modal_event(self, event, mx, my) -> None:
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             self.app.pending_corrupt_error = None
+
+    def _handle_engine_notice_event(self, event, mx, my) -> None:
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            self.app.pending_engine_notice = None
 
     def _handle_analysis_missing_modal_event(self, event, mx, my) -> None:
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:

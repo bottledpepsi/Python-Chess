@@ -1018,3 +1018,58 @@ def test_safe_read_save_still_returns_valid_data(app):
     data = app.safe_read_save("pvp")
     assert data is not None and len(data.moves) == 1
     assert app.pending_corrupt_error is None
+
+
+# ── Stockfish unavailable (finding B2) ───────────────────────────────────────
+
+def _start_stockfish_game_with_missing_binary(app):
+    g = app.game
+    g.bot_engine_pref = "stockfish"
+    g.stockfish_bot_worker.set_engine_path("/nonexistent/path/to/stockfish")
+    g.state = GameState.BOT
+    g.player_color = "white"
+    app.start_game()
+    g.adapter.apply_move(chess.Move.from_uci("e2e4"))
+    app.launch_bot_move()
+    g.stockfish_bot_worker.join(timeout=5.0)
+    assert not g.stockfish_bot_worker.engine_available
+    return g
+
+
+def test_missing_stockfish_falls_back_to_the_builtin_engine_with_a_notice(app):
+    import time
+
+    g = _start_stockfish_game_with_missing_binary(app)
+    assert g.stockfish_bot_worker.thinking is False
+    app._apply_bot_move()
+    assert g.bot_engine_fallback is True
+    assert g.uses_stockfish is False
+    assert app.pending_engine_notice
+    assert g.stockfish_bot_worker.missing_reason in app.pending_engine_notice
+    # The saved preference must not be rewritten by the fallback.
+    assert g.bot_engine_pref == "stockfish"
+    # The built-in engine now answers, so the game no longer stalls.
+    deadline = time.monotonic() + 30
+    while len(g.adapter.board.move_stack) < 2 and time.monotonic() < deadline:
+        app._apply_bot_move()
+        g.anim = None
+        time.sleep(0.05)
+    assert len(g.adapter.board.move_stack) == 2
+
+
+def test_engine_notice_is_dismissed_by_a_click_and_blocks_input_until_then(app):
+    g = _start_stockfish_game_with_missing_binary(app)
+    app._apply_bot_move()
+    assert app.pending_engine_notice is not None
+    before = len(g.adapter.board.move_stack)
+    _click(app, 400, 400)           # dismisses the notice, does not move a piece
+    assert app.pending_engine_notice is None
+    assert len(g.adapter.board.move_stack) == before
+
+
+def test_new_game_clears_the_fallback(app):
+    g = _start_stockfish_game_with_missing_binary(app)
+    app._apply_bot_move()
+    assert g.bot_engine_fallback is True
+    app.start_game()
+    assert g.bot_engine_fallback is False

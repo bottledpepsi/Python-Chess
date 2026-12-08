@@ -254,6 +254,10 @@ class App:
         self.em_pause_btn_rect: pygame.Rect | None = None
         self.em_step_btn_rect: pygame.Rect | None = None
         self.pending_analysis_missing_modal: bool = False
+        # Message for the "Stockfish unavailable" notice raised when a
+        # Stockfish game falls back to the built-in engine, plus its OK rect.
+        self.pending_engine_notice: str | None = None
+        self.engine_notice_ok_rect: pygame.Rect | None = None
         self.analysis_missing_ok_rect: pygame.Rect | None = None
 
         # Drag-and-drop state for moving pieces. drag_pending becomes
@@ -838,6 +842,8 @@ class App:
         is_animating = g.anim is not None and g.anim.is_animating(pygame.time.get_ticks())
         if is_animating or g.review.active:
             return
+        if self._fall_back_if_stockfish_unavailable():
+            return
         move = g.poll_bot_move()
         if move and move in g.adapter.board.legal_moves:
             piece = g.adapter.board.piece_at(move.from_square)
@@ -849,6 +855,30 @@ class App:
             self.sounds.play_for_move_result(result, is_check=is_check, is_game_over=is_over)
             self.write_save()
             self._restart_analysis_if_enabled()
+
+    def _fall_back_if_stockfish_unavailable(self) -> bool:
+        """If the Stockfish worker could not start, finish this game with the
+        built-in engine and tell the player why. Returns True when it did,
+        so the caller skips polling this frame.
+
+        Without this the worker reports "no move, not thinking" forever and
+        the player is left waiting on a board that never answers.
+        """
+        g = self.game
+        worker = g.stockfish_bot_worker
+        if (not g.uses_stockfish or g.bot_epoch is None or worker.thinking
+                or worker.engine_available):
+            return False
+        assert g.adapter is not None
+        reason = worker.missing_reason or 'The Stockfish engine could not be started.'
+        self.logger.warning('Stockfish unavailable, using the built-in engine: %s', reason)
+        g.bot_engine_fallback = True
+        self.pending_engine_notice = (
+            f'{reason} This game continues with the built-in engine.'
+        )
+        if not g.adapter.is_game_over and g.adapter.turn != g.player_color:
+            g.launch_bot_move()
+        return True
 
     def _apply_engine_match_move(self) -> None:
         """Per-frame poll for GameState.ENGINE_MATCH — mirrors
@@ -1010,6 +1040,7 @@ class App:
         g = self.game
         return (self.pending_corrupt_error is not None
                 or self.pending_analysis_missing_modal
+                or self.pending_engine_notice is not None
                 or g.continue_new_overlay
                 or g.main_menu_overlay
                 or g.confirm_dialog is not None)
@@ -1043,6 +1074,8 @@ class App:
             rects += [self.overlay_save_btn, self.overlay_preferences_btn]
         elif self.pending_analysis_missing_modal:
             rects.append(self.analysis_missing_ok_rect)
+        elif self.pending_engine_notice is not None:
+            rects.append(self.engine_notice_ok_rect)
         elif self.pending_corrupt_error is None:
             focus_group = self.input._focus_group_for_state(g.state)
             if focus_group is not None:
@@ -1216,6 +1249,11 @@ class App:
         if self.pending_corrupt_error is not None:
             render_overlays.draw_error_modal(
                 self.screen, theme.WIN_W, theme.WIN_H, self.pending_corrupt_error, self.fonts
+            )
+        if self.pending_engine_notice is not None:
+            self.engine_notice_ok_rect = render_overlays.draw_info_modal(
+                self.screen, theme.WIN_W, theme.WIN_H, 'Stockfish Unavailable',
+                self.pending_engine_notice, self.fonts,
             )
         if self.pending_analysis_missing_modal:
             self.analysis_missing_ok_rect = render_overlays.draw_info_modal(
