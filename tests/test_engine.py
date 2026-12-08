@@ -393,3 +393,52 @@ def test_ordered_captures_puts_the_most_valuable_victim_first():
     assert ordered.index("d4c5") < ordered.index("a5c5")
     assert set(ordered) == {m.uci() for m in board.generate_legal_captures()}
 
+
+
+# ── Quiescence delta pruning ─────────────────────────────────────────────────
+
+def _count_evaluations(monkeypatch):
+    calls = []
+    real = bot_mod._evaluate
+
+    def counting(board, bot_color):
+        calls.append(1)
+        return real(board, bot_color)
+
+    monkeypatch.setattr(bot_mod, "_evaluate", counting)
+    return calls
+
+
+def test_capture_gain_counts_victim_and_promotion_bonus():
+    board = chess.Board("1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1")
+    assert bot_mod._capture_gain(board, chess.Move.from_uci("a7b8q")) == (
+        bot_mod._MATERIAL[chess.KNIGHT]
+        + bot_mod._MATERIAL[chess.QUEEN] - bot_mod._MATERIAL[chess.PAWN]
+    )
+    ep_board = chess.Board("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1")
+    assert bot_mod._capture_gain(ep_board, chess.Move.from_uci("e5d6")) == bot_mod._MATERIAL[chess.PAWN]
+
+
+def test_quiesce_skips_captures_that_cannot_reach_alpha(monkeypatch):
+    # White can take a pawn (worth ~100), but alpha demands +5000: hopeless.
+    board = chess.Board("4k3/8/8/3p4/8/8/8/3RK3 w - - 0 1")
+    evaluations = _count_evaluations(monkeypatch)
+    score = bot_mod._quiesce(board, 5000, bot_mod.INF, True, chess.WHITE)
+    assert score == 5000
+    assert len(evaluations) == 1   # stand-pat only, no capture was searched
+
+
+def test_quiesce_skips_captures_that_cannot_reach_beta(monkeypatch):
+    # Mirror image for the minimising side: Black to move, beta is -5000.
+    board = chess.Board("3rk3/8/8/3P4/8/8/8/4K3 b - - 0 1")
+    evaluations = _count_evaluations(monkeypatch)
+    score = bot_mod._quiesce(board, -bot_mod.INF, -5000, False, chess.WHITE)
+    assert score == -5000
+    assert len(evaluations) == 1
+
+
+def test_quiesce_still_searches_a_capture_that_wins_the_queen():
+    board = chess.Board("4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1")
+    stand_pat = bot_mod._evaluate(board, chess.WHITE)
+    score = bot_mod._quiesce(board, -bot_mod.INF, bot_mod.INF, True, chess.WHITE)
+    assert score >= stand_pat + bot_mod._MATERIAL[chess.QUEEN] - 100

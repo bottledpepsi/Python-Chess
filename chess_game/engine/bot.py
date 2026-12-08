@@ -192,6 +192,23 @@ def _ordered_captures(board):
     return captures
 
 
+# Delta pruning: a capture is skipped when even winning the victim for free,
+# plus this safety margin, cannot lift the stand-pat score back inside the
+# alpha-beta window. The margin covers positional swings and promotions that
+# the plain material gain does not account for.
+_DELTA_MARGIN = 200
+
+
+def _capture_gain(board, move):
+    """Most material the side to move can win with *move* (victim value plus
+    any promotion bonus); used as the optimistic bound for delta pruning."""
+    victim_type = board.piece_type_at(move.to_square)
+    gain = _MATERIAL[victim_type] if victim_type else _MATERIAL[chess.PAWN]  # en passant
+    if move.promotion:
+        gain += _MATERIAL[move.promotion] - _MATERIAL[chess.PAWN]
+    return gain
+
+
 def _quiesce(board, alpha, beta, maximising, bot_color, abort=None):
     """
     Capture-only search past depth 0 to avoid the horizon effect.
@@ -213,6 +230,8 @@ def _quiesce(board, alpha, beta, maximising, bot_color, abort=None):
             return beta
         alpha = max(alpha, stand_pat)
         for move in _ordered_captures(board):
+            if stand_pat + _capture_gain(board, move) + _DELTA_MARGIN < alpha:
+                continue   # cannot raise the score back to alpha
             board.push(move)
             score = _quiesce(board, alpha, beta, False, bot_color, abort)
             board.pop()
@@ -225,6 +244,8 @@ def _quiesce(board, alpha, beta, maximising, bot_color, abort=None):
             return alpha
         beta = min(beta, stand_pat)
         for move in _ordered_captures(board):
+            if stand_pat - _capture_gain(board, move) - _DELTA_MARGIN > beta:
+                continue   # cannot lower the score back to beta
             board.push(move)
             score = _quiesce(board, alpha, beta, True, bot_color, abort)
             board.pop()
