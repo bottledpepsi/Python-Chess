@@ -74,7 +74,9 @@ _EXACT      = 0
 _LOWERBOUND = 1
 _UPPERBOUND = 2
 
-_MAX_TT_SIZE = 500_000   # ~50 MB cap
+# Measured at about 217 bytes per entry (key tuple, value tuple, ints), so
+# 250 000 entries is roughly the intended 50 MB.
+_MAX_TT_SIZE = 250_000
 
 # ── Unified difficulty configuration ─────────────────────────────────────────
 
@@ -478,14 +480,21 @@ def _alphabeta(board, depth, alpha, beta, maximising, bot_color,
             break
 
     # ── TT store ──────────────────────────────────────────────────────────────
-    if len(tt) < _MAX_TT_SIZE:
-        if best_score <= orig_alpha:
-            flag = _UPPERBOUND
-        elif best_score >= beta:
-            flag = _LOWERBOUND
-        else:
-            flag = _EXACT
-        tt[key] = (depth, best_score, flag, best_move)
+    if best_score <= orig_alpha:
+        flag = _UPPERBOUND
+    elif best_score >= beta:
+        flag = _LOWERBOUND
+    else:
+        flag = _EXACT
+    if len(tt) >= _MAX_TT_SIZE:
+        # Full: make room by dropping the oldest entry (dicts keep insertion
+        # order) instead of refusing to store. The table persists across the
+        # moves of a game, so its oldest entries describe positions that have
+        # already been played past; the newest are the ones worth keeping.
+        tt.pop(key, None)            # a re-stored key moves to the newest slot
+        if len(tt) >= _MAX_TT_SIZE:
+            del tt[next(iter(tt))]
+    tt[key] = (depth, best_score, flag, best_move)
 
     return best_score, best_move
 

@@ -513,3 +513,42 @@ def test_quiesce_skips_the_outcome_test_when_not_in_check(monkeypatch):
     assert in_check.is_check()
     bot_mod._quiesce(in_check, -bot_mod.INF, bot_mod.INF, True, chess.WHITE)
     assert calls, "a position in check must still be tested for mate"
+
+
+# ── Transposition table size and replacement (finding B15) ───────────────────
+
+def test_transposition_table_never_exceeds_its_cap(monkeypatch):
+    monkeypatch.setattr(bot_mod, "_MAX_TT_SIZE", 200)
+    bot = ChessBot(book_path=None)
+    bot._search_top_n(_quiet_middlegame_board(), "white", depth=3, n=1)
+    assert 0 < len(bot._tt) <= 200
+
+
+def test_full_table_keeps_storing_new_positions(monkeypatch):
+    """Once the cap is reached the table must keep refreshing: the position
+    searched last has to be in it, not locked out by older entries."""
+    monkeypatch.setattr(bot_mod, "_MAX_TT_SIZE", 100)
+    bot = ChessBot(book_path=None)
+    board = _quiet_middlegame_board()
+    bot._search_top_n(board, "white", depth=3, n=1)
+    assert len(bot._tt) == 100
+    later = board.copy()
+    later.push(next(iter(later.legal_moves)))
+    bot._search_top_n(later, "black", depth=2, n=1)
+    assert bot_mod.chess.polyglot.zobrist_hash(later) in bot._tt
+
+
+def test_full_table_evicts_the_oldest_entry_first(monkeypatch):
+    monkeypatch.setattr(bot_mod, "_MAX_TT_SIZE", 3)
+    tt = {"a": 1, "b": 2, "c": 3}
+    board = chess.Board()
+    killers = [[None, None] for _ in range(3)]
+    bot_mod._alphabeta(board, 1, -bot_mod.INF, bot_mod.INF, True, chess.WHITE,
+                       killers, tt, {}, root=True)
+    assert "a" not in tt
+    assert len(tt) == 3
+
+
+def test_table_cap_matches_the_documented_memory_budget():
+    approx_bytes_per_entry = 217     # measured in the analysis report
+    assert bot_mod._MAX_TT_SIZE * approx_bytes_per_entry <= 60 * 1024 * 1024
