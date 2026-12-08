@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import sys
 import traceback
+from typing import Any
 
 import chess
 import chess.pgn
@@ -261,6 +262,11 @@ class App:
         # Message for the "Stockfish unavailable" notice raised when a
         # Stockfish game falls back to the built-in engine, plus its OK rect.
         self.pending_engine_notice: str | None = None
+        # (key, surface, rects) of the last preferences frame; see
+        # _draw_preferences_cached.
+        self._pref_screen_cache: (
+            tuple[tuple[Any, ...], pygame.Surface, tuple[Any, ...]] | None
+        ) = None
         self.engine_notice_ok_rect: pygame.Rect | None = None
         self.analysis_missing_ok_rect: pygame.Rect | None = None
 
@@ -1202,16 +1208,7 @@ class App:
             (self.pref_back_rect, self.pref_board_rects,
              self.pref_arrow_rects, self.pref_motion_rect,
              self.pref_download_rect, self.pref_engine_rects,
-             self.pref_sound_rect) = render_menus.draw_preferences(
-                self.screen, g.board_theme, g.arrow_theme, g.reduced_motion,
-                g.stockfish_path, self.fonts,
-                download_status=self.stockfish_download_status,
-                download_progress=self.stockfish_downloader.progress(),
-                download_error=self.stockfish_download_error,
-                download_verified=self.stockfish_download_verified,
-                bot_engine_pref=g.bot_engine_pref,
-                sound_enabled=g.sound_enabled,
-            )
+             self.pref_sound_rect) = self._draw_preferences_cached()
             pref_focusables = [FocusableRect(self.pref_back_rect, ('back', None))]
             pref_focusables += [
                 FocusableRect(rect, ('board', name)) for name, rect in self.pref_board_rects.items()
@@ -1228,6 +1225,41 @@ class App:
             self._draw_focus_ring(self.pref_focus)
         elif g.state in (GameState.PVP, GameState.BOT, GameState.ENGINE_MATCH):
             self._render_game(dt)
+
+    def _draw_preferences_cached(self) -> tuple[Any, ...]:
+        """Draw the preferences screen, reusing the last frame when nothing
+        it shows has changed.
+
+        The screen is a stack of rounded cards, anti-aliased swatches and
+        pill switches, and it is static until the player acts. The cache key
+        holds every value the drawing reads, the mouse position (hover
+        highlights) and the download progress, so any visible change misses
+        the cache and redraws.
+        """
+        g = self.game
+        progress = self.stockfish_downloader.progress()
+        key = (
+            g.board_theme, g.arrow_theme, g.reduced_motion, g.stockfish_path,
+            self.stockfish_download_status, progress, self.stockfish_download_error,
+            self.stockfish_download_verified, g.bot_engine_pref, g.sound_enabled,
+            pygame.mouse.get_pos(), self.screen.get_size(), id(self.fonts),
+        )
+        cache = self._pref_screen_cache
+        if cache is not None and cache[0] == key:
+            self.screen.blit(cache[1], (0, 0))
+            return cache[2]
+        rects: tuple[Any, ...] = render_menus.draw_preferences(
+            self.screen, g.board_theme, g.arrow_theme, g.reduced_motion,
+            g.stockfish_path, self.fonts,
+            download_status=self.stockfish_download_status,
+            download_progress=progress,
+            download_error=self.stockfish_download_error,
+            download_verified=self.stockfish_download_verified,
+            bot_engine_pref=g.bot_engine_pref,
+            sound_enabled=g.sound_enabled,
+        )
+        self._pref_screen_cache = (key, self.screen.copy(), rects)
+        return rects
 
     def _render_popups(self, dt: int) -> None:
         """Draw modal popups/overlays on top of the base screen. Called

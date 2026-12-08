@@ -1297,3 +1297,75 @@ def test_preferences_screen_tells_the_player_when_a_download_was_unverified(app)
             app.screen, "white_green", "blue", False, "/x/sf", app.fonts,
             download_status="done", download_verified=verified,
         )
+
+
+# ── Preferences screen frame cache ───────────────────────────────────────────
+
+def _prefs_screen_app(app, monkeypatch):
+    from chess_game.render import menus as render_menus
+
+    calls = []
+    real = render_menus.draw_preferences
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(render_menus, "draw_preferences", counting)
+    app.game.state = GameState.PREFERENCES
+    return calls
+
+
+def test_unchanged_preferences_screen_is_drawn_once(app, monkeypatch):
+    calls = _prefs_screen_app(app, monkeypatch)
+    for _ in range(5):
+        app._render(16)
+    assert len(calls) == 1
+
+
+def test_preferences_screen_redraws_when_a_setting_changes(app, monkeypatch):
+    calls = _prefs_screen_app(app, monkeypatch)
+    app._render(16)
+    app.game.reduced_motion = not app.game.reduced_motion
+    app._render(16)
+    app.game.board_theme = next(t for t in ("white_green", "blue") if t != app.game.board_theme)
+    app._render(16)
+    assert len(calls) == 3
+
+
+def test_preferences_screen_redraws_when_the_mouse_moves(app, monkeypatch):
+    calls = _prefs_screen_app(app, monkeypatch)
+    positions = iter([(10, 10), (10, 10), (400, 300)])
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: next(positions, (400, 300)))
+    for _ in range(3):
+        app._render(16)
+    assert len(calls) >= 2
+
+
+def test_preferences_screen_redraws_while_a_download_progresses(app, monkeypatch):
+    calls = _prefs_screen_app(app, monkeypatch)
+    app.stockfish_download_status = "downloading"
+    progress = iter([0.1, 0.1, 0.5])
+    monkeypatch.setattr(app.stockfish_downloader, "progress", lambda: next(progress, 0.5))
+    for _ in range(3):
+        app._render(16)
+    assert len(calls) >= 2
+
+
+def test_cached_preferences_frame_matches_a_fresh_draw(app, monkeypatch):
+    _prefs_screen_app(app, monkeypatch)
+    app._render(16)
+    first = pygame.image.tobytes(app.screen, "RGB")
+    app._render(16)                                  # served from the cache
+    assert pygame.image.tobytes(app.screen, "RGB") == first
+    app._pref_screen_cache = None
+    app._render(16)                                  # forced fresh draw
+    assert pygame.image.tobytes(app.screen, "RGB") == first
+
+
+def test_preference_rects_survive_a_cached_frame(app, monkeypatch):
+    _prefs_screen_app(app, monkeypatch)
+    app._render(16)
+    back, board = app.pref_back_rect, dict(app.pref_board_rects)
+    app._render(16)
+    assert app.pref_back_rect == back and app.pref_board_rects == board
