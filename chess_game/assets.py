@@ -66,15 +66,33 @@ def load_images(resource_path_fn: Callable[[str], str]) -> Assets:
         pygame.draw.rect(surf, (200, 50, 50), surf.get_rect(), 2)
         return surf
 
+    # Each PNG is read and decoded once; the five sizes the UI needs are
+    # scaled from that single surface. (Loading per size read every file up
+    # to five times.) A file that failed is remembered as None so it is
+    # logged once and every size falls back to a placeholder.
+    sources: dict[tuple[str, str], pygame.Surface | None] = {}
+
+    def _source(name: str, color_char: str) -> pygame.Surface | None:
+        key = (name, color_char)
+        if key not in sources:
+            path = resource_path_fn('data/imgs/' + color_char + '_' + name + '.png')
+            try:
+                sources[key] = pygame.image.load(path).convert_alpha()
+            except (pygame.error, FileNotFoundError):
+                logger.exception(
+                    "Could not load piece image %r at %s; using a placeholder.", name, path
+                )
+                sources[key] = None
+        return sources[key]
+
     def _load(name: str, color_char: str, size: int) -> pygame.Surface:
-        path = resource_path_fn('data/imgs/' + color_char + '_' + name + '.png')
+        img = _source(name, color_char)
+        if img is None:
+            return _placeholder(name, color_char, size)
         try:
-            img = pygame.image.load(path).convert_alpha()
             return pygame.transform.smoothscale(img, (size, size))
-        except (pygame.error, FileNotFoundError):
-            logger.exception(
-                "Could not load piece image %r at %s; using a placeholder.", name, path
-            )
+        except pygame.error:
+            logger.exception("Could not scale piece image %r; using a placeholder.", name)
             return _placeholder(name, color_char, size)
 
     assets = Assets()
