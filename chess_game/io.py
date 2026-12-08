@@ -67,10 +67,6 @@ class CorruptSaveError(Exception):
     """Raised when a save file exists but cannot be parsed/validated."""
 
 
-class UserFacingError(Exception):
-    """An error whose message is safe and meaningful to show in the UI."""
-
-
 @dataclass
 class SaveData:
     mode: str                       # "pvp" or "bot"

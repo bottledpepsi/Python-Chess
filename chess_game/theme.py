@@ -39,7 +39,6 @@ PIECE_SIZE = int(TILE * 0.88)
 # Contrast failures raised to >=4.5:1 (WCAG AA for normal text).
 BG = (22, 22, 22)
 TRAY_BG = (52, 52, 52)
-SHADOW = (10, 10, 10)
 LABEL_COL = (167, 167, 167)          # was (120,120,120) ~3.9:1 on BG -> ~5.6:1
 MENU_BG = (18, 18, 18)
 MENU_ACCENT = (118, 150, 86)

@@ -232,7 +232,6 @@ class App:
         self.confirm_yes_btn: pygame.Rect | None = None
         self.confirm_cancel_btn: pygame.Rect | None = None
         self._last_cursor = pygame.SYSTEM_CURSOR_ARROW
-        self.pending_pgn_export_path: str | None = None
 
         self.pending_corrupt_error: str | None = None
 

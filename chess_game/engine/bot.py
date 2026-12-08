@@ -170,16 +170,6 @@ _NULL_MOVE_MATERIAL_FLOOR = 2 * _MATERIAL[chess.KNIGHT]
 _NULL_MOVE_MIN_DEPTH = 3
 
 
-def _pst_index(sq, color):
-    """
-    Map a square to the correct PST index.
-    Row 0 of each PST = rank 8 (top from White's perspective).
-    """
-    file = chess.square_file(sq)
-    rank = chess.square_rank(sq)
-    return (7 - rank) * 8 + file if color == chess.WHITE else rank * 8 + file
-
-
 # ── Transposition keys ────────────────────────────────────────────────────────
 
 if hasattr(chess.Board, '_transposition_key'):
