@@ -16,6 +16,55 @@ _LOGGER = get_logger()
 class SearchAborted(Exception):
     """Raised internally when an in-flight search's abort event is set."""
 
+
+# How many is_set() calls pass between reads of the real clock. Reading
+# time.monotonic() at every node would cost more than the node itself.
+_CLOCK_POLL_INTERVAL = 1024
+
+
+class _SearchClock:
+    """Drop-in replacement for the search's ``abort`` event that also expires
+    at a deadline.
+
+    The search nodes only ever call ``is_set()``. This object answers True
+    when the caller's own abort event is set *or* the time budget has run
+    out, so a deadline unwinds through the same SearchAborted path as a
+    cancellation. ``timed_out`` tells the two apart afterwards.
+
+    The deadline is inactive until ``arm()`` is called, which lets the first,
+    shallow iteration always finish and guarantee a move.
+    """
+
+    def __init__(self, abort=None, time_limit_s=None, now=time.monotonic):
+        self._abort = abort
+        self._now = now
+        self._deadline = None if time_limit_s is None else now() + time_limit_s
+        self._armed = False
+        self._countdown = _CLOCK_POLL_INTERVAL
+        self.timed_out = False
+
+    def arm(self):
+        """Start enforcing the deadline (no-op without a time limit)."""
+        self._armed = self._deadline is not None
+
+    @property
+    def aborted_by_caller(self):
+        return self._abort is not None and self._abort.is_set()
+
+    def is_set(self):
+        if self.aborted_by_caller:
+            return True
+        if not self._armed:
+            return False
+        if self.timed_out:
+            return True
+        self._countdown -= 1
+        if self._countdown <= 0:
+            self._countdown = _CLOCK_POLL_INTERVAL
+            if self._now() >= self._deadline:
+                self.timed_out = True
+        return self.timed_out
+
 # ── Constants ─────────────────────────────────────────────────────────────────
 
 INF = 10_000_000
@@ -30,19 +79,24 @@ _MAX_TT_SIZE = 500_000   # ~50 MB cap
 # ── Unified difficulty configuration ─────────────────────────────────────────
 
 # Each entry maps a 1–10 difficulty level to:
-#   depth        – search depth fed to the alpha-beta engine
+#   depth        – maximum search depth fed to the alpha-beta engine
 #   blunder_prob – probability (0.0–1.0) of NOT playing the best move
+#   time_limit   – wall-clock budget in seconds for one search. The search
+#                  deepens iteratively and returns the best move of the last
+#                  completed depth once the budget is spent, so a move never
+#                  takes unpredictably long however many captures a position
+#                  offers.
 DIFFICULTY_CONFIG = {
-    1:  {'depth': 1, 'blunder_prob': 0.80},
-    2:  {'depth': 1, 'blunder_prob': 0.70},
-    3:  {'depth': 2, 'blunder_prob': 0.60},
-    4:  {'depth': 2, 'blunder_prob': 0.50},
-    5:  {'depth': 3, 'blunder_prob': 0.40},
-    6:  {'depth': 3, 'blunder_prob': 0.30},
-    7:  {'depth': 4, 'blunder_prob': 0.20},
-    8:  {'depth': 4, 'blunder_prob': 0.10},
-    9:  {'depth': 5, 'blunder_prob': 0.05},
-    10: {'depth': 6, 'blunder_prob': 0.00},  # perfect play, no blunders
+    1:  {'depth': 1, 'blunder_prob': 0.80, 'time_limit': 2.0},
+    2:  {'depth': 1, 'blunder_prob': 0.70, 'time_limit': 2.0},
+    3:  {'depth': 2, 'blunder_prob': 0.60, 'time_limit': 3.0},
+    4:  {'depth': 2, 'blunder_prob': 0.50, 'time_limit': 3.0},
+    5:  {'depth': 3, 'blunder_prob': 0.40, 'time_limit': 5.0},
+    6:  {'depth': 3, 'blunder_prob': 0.30, 'time_limit': 5.0},
+    7:  {'depth': 4, 'blunder_prob': 0.20, 'time_limit': 8.0},
+    8:  {'depth': 4, 'blunder_prob': 0.10, 'time_limit': 8.0},
+    9:  {'depth': 5, 'blunder_prob': 0.05, 'time_limit': 12.0},
+    10: {'depth': 6, 'blunder_prob': 0.00, 'time_limit': 15.0},  # perfect play, no blunders
 }
 
 # Weights for the blunder pool (2nd through 5th best move)
@@ -615,7 +669,7 @@ class ChessBot:
         self._book_in_use = False
 
     def get_move(self, board, color, difficulty_level: int = 10, abort=None,
-                 min_think_time_s: float = 1.0):
+                 min_think_time_s: float = 1.0, time_limit_s: float | None = None):
         """
         Return the selected move for *color* given the unified difficulty level.
         Guaranteed to take at least min_think_time_s seconds before returning
@@ -634,12 +688,18 @@ class ChessBot:
             If set at any point during the search, raises SearchAborted so
             the caller (BotWorker) can drop the in-flight computation
             instead of blocking on a stale move.
+        time_limit_s : float, optional
+            Wall-clock budget for the search. Defaults to the level's
+            ``time_limit`` in DIFFICULTY_CONFIG. When it runs out, the best
+            move of the deepest completed iteration is played.
         """
         start_time = time.time()
 
         cfg          = DIFFICULTY_CONFIG.get(difficulty_level, DIFFICULTY_CONFIG[10])
         depth        = cfg['depth']
         blunder_prob = cfg['blunder_prob']
+        if time_limit_s is None:
+            time_limit_s = cfg['time_limit']
 
         self.max_depth = int(depth)
 
@@ -666,7 +726,9 @@ class ChessBot:
                 _LOGGER.debug('Checkmate override! Playing %s', bm)
                 return mate_move
 
-            top_moves = self._search_top_n(board, color, depth, n=5, abort=abort)
+            top_moves = self._search_top_n(
+                board, color, depth, n=5, abort=abort, time_limit_s=time_limit_s
+            )
 
             if not top_moves:
                 fallback = list(board.legal_moves)
@@ -717,20 +779,46 @@ class ChessBot:
                 return move
         return None
 
-    def _search_top_n(self, board, color, depth, n=5, abort=None):
-        """Iterative deepening plus full root move ranking for top-N choices."""
+    def _search_top_n(self, board, color, depth, n=5, abort=None, time_limit_s=None):
+        """Iterative deepening plus full root move ranking for top-N choices.
+
+        With *time_limit_s* the search stops once the budget is spent and
+        falls back to the best move of the deepest iteration that finished
+        (a one-element list, since only that move was scored). The first
+        iteration runs without a deadline so there is always a move to
+        return.
+        """
         bot_color = chess.WHITE if color == 'white' else chess.BLACK
         killers   = [[None, None] for _ in range(depth + 1)]
+        clock     = _SearchClock(abort, time_limit_s)
+        fallback  = []
+        base_len  = len(board.move_stack)
 
-        # Warm the transposition table with shallower passes
-        for d in range(1, depth):
-            _alphabeta(
-                board, d, -INF, INF,
-                True, bot_color, killers, self._tt, self._history, root=True, abort=abort
+        try:
+            # Warm the transposition table with shallower passes
+            for d in range(1, depth):
+                score, move = _alphabeta(
+                    board, d, -INF, INF,
+                    True, bot_color, killers, self._tt, self._history,
+                    root=True, abort=clock
+                )
+                if move is not None:
+                    fallback = [(score, move)]
+                clock.arm()
+
+            # Final full-depth ranking (all root moves scored without inter-sibling pruning)
+            ranked = _rank_all_moves(
+                board, depth, bot_color, killers, self._tt, self._history, abort=clock
             )
-
-        # Final full-depth ranking (all root moves scored without inter-sibling pruning)
-        ranked = _rank_all_moves(board, depth, bot_color, killers, self._tt, self._history, abort=abort)
+        except SearchAborted:
+            # The search unwinds by exception, so the moves it had pushed are
+            # still on the board; take them back before anyone else looks.
+            while len(board.move_stack) > base_len:
+                board.pop()
+            if clock.aborted_by_caller or not clock.timed_out:
+                raise
+            _LOGGER.debug('Search stopped at the %.1fs time limit', time_limit_s)
+            return fallback
         return ranked[:n]
 
     def _weighted_blunder_select(self, pool):
