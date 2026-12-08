@@ -212,3 +212,33 @@ def test_button_draw_focused_shows_focus_ring(monkeypatch):
 
     btn.draw(surf, _Fonts())  # must not raise; exercises the focus-ring branch
 
+
+
+# ── MenuCard icon geometry (finding B8) ──────────────────────────────────────
+
+def _icon_extent(icon):
+    from chess_game.widgets import MenuCard
+
+    surface = pygame.Surface((400, 120), pygame.SRCALPHA)
+    card = MenuCard(pygame.Rect(0, 0, 300, 90), "x", "y", icon, (200, 200, 200))
+    card._draw_icon(surface, (200, 60))
+    rects = pygame.mask.from_surface(surface).get_bounding_rects()
+    assert rects, f"icon {icon!r} drew nothing"
+    return rects[0].unionall(rects[1:])
+
+
+def test_match_icon_stays_inside_its_badge():
+    # The badge is a 48px circle; the match icon is about 26px wide. A stray
+    # x + 121 coordinate used to stretch it to the right by over 100px.
+    extent = _icon_extent("match")
+    assert extent.left >= 200 - 16
+    assert extent.right <= 200 + 16
+    assert extent.width <= 32
+
+
+def test_every_home_icon_is_centred_and_compact():
+    for icon in ("friend", "computer", "match", "preferences"):
+        extent = _icon_extent(icon)
+        assert extent.width <= 32, (icon, extent)
+        assert extent.height <= 32, (icon, extent)
+        assert abs(extent.centerx - 200) <= 6, (icon, extent)

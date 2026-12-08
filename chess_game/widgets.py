@@ -157,7 +157,7 @@ class MenuCard(Button):
             pygame.draw.line(surface, self.accent, (x - 13, y - 7), (x + 13, y - 7), 2)
             pygame.draw.line(surface, self.accent, (x + 13, y + 7), (x - 13, y + 7), 2)
             for p1, p2 in (
-                ((x + 121, y - 7), (x + 8, y - 12)), ((x + 13, y - 7), (x + 8, y - 2)),
+                ((x + 13, y - 7), (x + 8, y - 12)), ((x + 13, y - 7), (x + 8, y - 2)),
                 ((x - 13, y + 7), (x - 8, y + 2)), ((x - 13, y + 7), (x - 8, y + 12)),
             ):
                 _aa_thick_line(surface, self.accent, p1, p2, 2)
