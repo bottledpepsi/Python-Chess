@@ -649,3 +649,30 @@ def test_position_key_is_much_cheaper_than_a_polyglot_hash():
     ours = min(timeit.repeat(lambda: bot_mod._position_key(board), number=2000, repeat=3))
     theirs = min(timeit.repeat(lambda: chess.polyglot.zobrist_hash(board), number=2000, repeat=3))
     assert ours < theirs
+
+
+# ── History table keys ───────────────────────────────────────────────────────
+
+def test_history_key_is_a_distinct_int_per_move():
+    keys = set()
+    board = chess.Board("r3k2r/1P6/8/8/8/8/8/R3K2R w KQkq - 0 1")
+    for move in board.legal_moves:
+        key = bot_mod._history_key(move)
+        assert isinstance(key, int)
+        keys.add(key)
+    assert len(keys) == board.legal_moves.count()   # promotions included
+
+
+def test_search_populates_history_with_int_keys():
+    bot = ChessBot(book_path=None)
+    bot._search_top_n(_quiet_middlegame_board(), "white", depth=3, n=1)
+    assert bot._history
+    assert all(isinstance(k, int) for k in bot._history)
+
+
+def test_order_moves_ranks_quiet_moves_by_history():
+    board = chess.Board()
+    a, b = chess.Move.from_uci("a2a3"), chess.Move.from_uci("h2h3")
+    history = {bot_mod._history_key(b): 50, bot_mod._history_key(a): 5}
+    ordered = bot_mod._order_moves(board, [a, b], [], None, history)
+    assert ordered == [b, a]

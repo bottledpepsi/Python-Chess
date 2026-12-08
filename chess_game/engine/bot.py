@@ -250,6 +250,13 @@ def _mvv_lva_score(board, move):
     return 0
 
 
+def _history_key(move):
+    """Integer key for the history table: from-square, to-square and
+    promotion piece packed into one int. Building move.uci() for every
+    lookup allocated a string per quiet move at every node."""
+    return (move.promotion or 0) << 12 | move.from_square << 6 | move.to_square
+
+
 def _order_moves(board, moves, killers, tt_move, history):
     """Order moves using TT best move, captures, killers, then history."""
     tt_list     = []
@@ -266,7 +273,7 @@ def _order_moves(board, moves, killers, tt_move, history):
         if move in killers:
             killer_list.append(move)
             continue
-        quiet.append((move, history.get(move.uci(), 0)))
+        quiet.append((move, history.get(_history_key(move), 0)))
     captures.sort(key=lambda x: x[1], reverse=True)
     quiet.sort(key=lambda x: x[1], reverse=True)
     return tt_list + [m for m, _ in captures] + killer_list + [m for m, _ in quiet]
@@ -509,7 +516,8 @@ def _alphabeta(board, depth, alpha, beta, maximising, bot_color,
                 if move != k[0]:
                     k[1] = k[0]
                     k[0] = move
-                history[move.uci()] = history.get(move.uci(), 0) + depth * depth
+                hkey = _history_key(move)
+                history[hkey] = history.get(hkey, 0) + depth * depth
             break
 
     # ── TT store ──────────────────────────────────────────────────────────────
@@ -589,10 +597,10 @@ class ChessBot:
     def __init__(self, max_depth: int = 3, book_path: str | None = None):
         self.max_depth = max_depth
         self._tt: dict[tuple, tuple[int, int, int, chess.Move | None]] = {}   # transposition table; persists across moves in a game
-        # History heuristic table: quiet-move UCI -> cutoff score. Lives on
+        # History heuristic table: packed move key (see _history_key) -> cutoff score. Lives on
         # the instance (not a module global) so it never leaks between
         # separate ChessBot instances or across games — see clear_tt().
-        self._history: dict[str, int] = {}
+        self._history: dict[int, int] = {}
 
         # ── Opening book setup ────────────────────────────────────────────────
         # book_path must be supplied by the caller (e.g. via resource_path in
